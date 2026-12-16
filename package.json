@@ -18,16 +18,22 @@
     "test:control": "node --test tests/control.flow.mts",
     "test:term2:nat": "TERM2_TEST_CONTROL_NAT=1 bash tests/nat.sh",
     "verify:local": "npm run check && npm test && npm run test:nat && npm run test:control && npm run test:term2 && npm run test:term2:nat",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "lint": "eslint src public && prettier --check src public tests package.json tsconfig.json",
+    "verify": "npm run check && npm run lint && npm test"
   },
   "dependencies": {
     "@roamhq/wrtc": "0.10.0",
     "ws": "8.23.2"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/node": "24.19.5",
     "@types/ws": "8.18.2",
+    "eslint": "10.17.0",
+    "globals": "17.3.0",
     "playwright": "1.63.0",
+    "prettier": "3.8.1",
     "typescript": "7.0.2"
   }
 }

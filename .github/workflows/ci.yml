@@ -1,0 +1,53 @@
+name: Verify
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  standalone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --include=dev
+      - run: npx playwright install --with-deps chromium
+      - run: npm run verify
+  term2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: term2-connect
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: term2-connect
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: qduc/term2
+          ref: e6796b9e424b054cdeaf027a0b1b1bbb87827f05
+          path: term2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.7.0
+      - working-directory: term2
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          node scripts/build-web.mjs
+      - run: npm ci --include=dev
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:control && npm run test:term2
