@@ -316,6 +316,7 @@ test(
     await alice.getByText('Sign in with GitHub').click();
     const lost = once(current, 'close');
     alice.on('dialog', (d) => d.accept());
+    await alice.locator('.machine-menu summary').click();
     await alice.getByText('Remove').click();
     await lost;
     await assert.rejects(once(uplink(), 'open'), /403/);

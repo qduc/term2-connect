@@ -40,8 +40,13 @@ async function refresh() {
     return;
   }
   if (!response.ok) throw Error('Cannot load machines.');
-  const { machines } = await response.json();
+  const { machines, owner: identity } = await response.json();
   document.querySelector('h1').textContent = 'My machines';
+  document.querySelector('#intro-copy').textContent = 'Choose a computer to open your Term2 sessions.';
+  const identityLabel = document.querySelector('#identity');
+  identityLabel.textContent =
+    identity === 'owner' ? 'Signed in as owner' : `Signed in · GitHub ID ${identity}`;
+  identityLabel.hidden = false;
   document.querySelector('#legacy').hidden = logout.hidden = device.hidden = false;
   setup.hidden = !!machines.length || !trust.hidden;
   const code = sessionStorage.getItem('activation');
@@ -57,10 +62,18 @@ async function refresh() {
   list.replaceChildren();
   for (const m of machines) {
     const row = document.createElement('article'),
-      name = document.createElement('span'),
+      info = document.createElement('div'),
+      name = document.createElement('strong'),
+      status = document.createElement('span'),
+      menu = document.createElement('details'),
+      summary = document.createElement('summary'),
       remove = document.createElement('button');
-    name.textContent = m.name + (m.online ? ' · Online' : ' · Offline');
-    row.append(name);
+    info.className = 'machine-info';
+    name.textContent = m.name;
+    status.className = m.online ? 'status online' : 'status';
+    status.textContent = m.online ? 'Online' : 'Offline';
+    info.append(name, status);
+    row.append(info);
     if (m.online) {
       const open = document.createElement('a');
       open.href = m.accountAccess
@@ -80,7 +93,11 @@ async function refresh() {
         output.value = e.message;
       }
     };
-    row.append(remove);
+    menu.className = 'machine-menu';
+    summary.textContent = '⋯';
+    summary.setAttribute('aria-label', `Actions for ${m.name}`);
+    menu.append(summary, remove);
+    row.append(menu);
     list.append(row);
   }
 }

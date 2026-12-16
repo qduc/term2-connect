@@ -5,8 +5,17 @@
   <title>My machines · Term2 Connect</title>
   <link rel="stylesheet" href="/account.css" />
   <main>
-    <header>Term2 Connect <button id="logout" hidden>Sign out</button></header>
-    <h1>Connect to your computer</h1>
+    <header>
+      <span class="brand"><span class="brand-mark" aria-hidden="true">›_</span> Term2 Connect</span>
+      <div class="account">
+        <span id="identity" hidden></span><button id="logout" hidden>Sign out</button>
+      </div>
+    </header>
+    <div class="intro">
+      <p class="eyebrow">YOUR REMOTE WORKSPACE</p>
+      <h1>Connect to your computer</h1>
+      <p id="intro-copy">Access your Term2 sessions from wherever you are.</p>
+    </div>
     <a id="login" href="/auth/login" hidden>Sign in with GitHub</a>
     <form id="owner" hidden>
       <label for="passcode">One-time owner code</label>
@@ -18,9 +27,11 @@
     </form>
     <section id="machines"></section>
     <section id="setup" hidden>
-      <p>On the computer where you run Term2, start the server and choose remote access.</p>
+      <p class="eyebrow">GET STARTED</p>
+      <h2>Connect your first computer</h2>
+      <p>On the computer where you run Term2, run this command and choose remote access.</p>
       <div class="command"><code id="command">term2 --server</code><button id="copy">Copy</button></div>
-      <p>Keep the server running. Once connected, your computer will appear here.</p>
+      <p>Keep the server running. Your computer will appear here once connected.</p>
     </section>
     <form id="device" hidden>
       <label for="device-code">Connect a computer</label>

@@ -111,6 +111,7 @@ test(
     assert.equal(app.model.turn('hello owner').length, 1);
     await page.goto(origin + '/account');
     page.on('dialog', (dialog) => dialog.accept());
+    await page.locator('.machine-menu summary').click();
     await page.getByText('Remove').click();
     await page.getByText('Machine removed.').waitFor();
     await page.getByText('Sign out').click();

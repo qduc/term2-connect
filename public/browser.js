@@ -142,7 +142,27 @@ if (location.pathname === '/connect/devices.html')
 // Never retarget a still-open chat when navigating between machine selections.
 const selectedDevice = sessionStorage.getItem('term2-device');
 let connection, notice;
+let state = { name: '', status: 'connecting' };
+function publish(update) {
+  state = { ...state, ...update };
+  window.__TERM2_REMOTE_STATE__ = state;
+  window.dispatchEvent(new Event('term2-remote-state'));
+}
+window.addEventListener('term2-remote-ready', () => {
+  notice?.remove();
+  notice = undefined;
+  publish({});
+});
+window.__TERM2_REMOTE_DISCONNECT__ = () => {
+  void connection?.then((transport) => transport.close()).catch(() => {});
+  sessionStorage.removeItem('term2-device');
+  sessionStorage.removeItem('term2-account');
+  sessionStorage.removeItem('term2-machine');
+  location.replace(route ? '/account' : '/connect');
+};
+window.__TERM2_REMOTE_SWITCH__ = () => location.assign(route ? '/account' : '/connect');
 function show(text) {
+  if (window.__TERM2_REMOTE_UI__) return;
   if (!notice) {
     notice = document.createElement('div');
     notice.style.cssText =
@@ -157,11 +177,24 @@ function show(text) {
   notice.replaceChildren(text + ' · ', link);
 }
 async function connect() {
+  publish({ status: 'connecting' });
   const id = selectedDevice;
   const d = account ? null : id && (await store('get', id));
   if (!account && (!d || (d.route ?? '') !== route)) {
     location.replace('/connect');
     throw Error('Select a machine');
+  }
+  if (d) publish({ name: d.name });
+  if (account) {
+    try {
+      const response = await fetch('/me', { signal: AbortSignal.timeout(5000) });
+      if (response.ok) {
+        const { machines } = await response.json();
+        publish({ name: machines.find((m) => m.id === route)?.name || 'Computer' });
+      }
+    } catch {
+      /* Connection can still succeed without the name. */
+    }
   }
   const transport = await dial(
     d,
@@ -171,6 +204,7 @@ async function connect() {
       if (!revoked) connection = undefined;
       if (revoked && !account && sessionStorage.getItem('term2-device') === id)
         sessionStorage.removeItem('term2-device');
+      publish({ status: revoked ? 'revoked' : 'disconnected' });
       show(revoked ? 'Access removed' : 'Disconnected — reload to resume');
     },
     await ice()
@@ -178,12 +212,17 @@ async function connect() {
   notice?.remove();
   notice = undefined;
   if (d) document.title = d.name + ' · Term2';
+  publish({ status: 'connected' });
   return transport;
 }
 export async function remote(req) {
   if (new URL(req.url).pathname === '/api/term2/lan') return new Response(null, { status: 404 });
   connection ??= connect().catch((error) => {
     connection = undefined;
+    if (state.status !== 'revoked') {
+      publish({ status: 'disconnected' });
+      show('Disconnected — reload to resume');
+    }
     throw error;
   });
   return (await connection).request(req);

@@ -32,7 +32,7 @@ for (const revoke of ['account', 'local'])
       });
       const browser = await chromium.launch();
       t.after(() => browser.close());
-      const context = await browser.newContext();
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
       const page = await context.newPage();
       page.setDefaultTimeout(10000);
       await page.goto(origin + '/account');
@@ -77,6 +77,11 @@ for (const revoke of ['account', 'local'])
       await local.getByRole('heading', { name: 'New chat' }).waitFor();
       assert.match(app.output(), /Remote online/);
       await page.getByRole('link', { name: 'Open' }).click();
+      const computer = page.getByRole('button', { name: 'laptop · Connected' });
+      await computer.click();
+      await page.getByRole('menuitem', { name: 'Switch computers' }).click();
+      await page.getByRole('link', { name: 'Open' }).click();
+      await computer.waitFor();
       await page.getByRole('textbox', { name: 'Message' }).fill('hello personal');
       assert.equal(await page.evaluate(() => fetch.toString().includes('[native code]')), true);
       await page.getByRole('button', { name: 'Send message' }).click();
@@ -94,14 +99,17 @@ for (const revoke of ['account', 'local'])
         const account = await page.context().newPage();
         await account.goto(origin + '/account');
         account.once('dialog', (dialog) => dialog.accept());
+        await account.locator('.machine-menu summary').click();
         await account.getByText('Remove', { exact: true }).click();
         await account.getByText('Machine removed.').waitFor();
       } else await run(process.execPath, [cli, '--logout-connect'], { env: hostEnv! });
       await page.getByText(/Disconnected/).waitFor();
       assert.equal((await fetch(app.origin + '/api/agent/workspaces')).status, 200);
       if (revoke === 'local') {
-        await page.goto(origin + '/account');
-        await page.getByText('laptop · Offline').waitFor();
+        await page.getByRole('button', { name: 'laptop · Disconnected' }).click();
+        await page.getByRole('menuitem', { name: 'Disconnect' }).click();
+        await page.locator('article').filter({ hasText: 'laptop' }).getByText('Offline').waitFor();
+        assert.equal(await page.evaluate(() => sessionStorage.getItem('term2-account')), null);
       } else {
         const signal = AbortSignal.timeout(5000);
         while (!app.output().includes('Remote registration refused')) await delay(25, undefined, { signal });
