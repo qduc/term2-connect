@@ -107,12 +107,45 @@ and UID; it proves network separation, not OS privilege separation. A hostile co
 public TLS, multi-owner routing, independent key recovery and real carrier networks remain
 outside this test. Don't port-forward these listeners.
 
-## Deferred boundary
+## Account coordinator (separate mode)
+
+`src/cloud.ts` runs `src/platform.ts`, **not** the single-link experiment. The account
+process has no `Registry`, daemon socket, native peer or Term2 installation. It serves the
+trusted UI bundle and handles GitHub sign-in, account-owned machine slots and WebSocket
+admission. The only entry point accepting an OAuth double is the testable library, and
+only with explicit IPv4 loopback origins. The production entry point always uses GitHub.
+
+`src/github.ts` stores one-use five-minute OAuth state digests and the PKCE verifier in
+PostgreSQL. A successful callback verifies the user by immutable numeric GitHub ID, checks
+the operator allowlist and discards the GitHub API token after profile lookup. Login cookies
+are HttpOnly, Secure, SameSite=Lax and host-only for 12 hours. Stored session and host
+tokens are SHA-256 digests of high-entropy random values. Sessions do not contain machine
+private keys. Only the host can accept local device pairings and resolve agent requests.
+
+`GET /me` returns this account's registered slots and live presence. `POST /machines?name=…`
+issues a slot and returns a link token once. `POST /remove?id=…` invalidates the token and
+closes its route. `POST /logout` removes this login and disconnects its clients. Mutations
+require same-origin requests with `X-Term2-Action: 1`. `GET /healthz` checks the database
+connection holding the single-coordinator lease. Administer host device grants separately
+through the Unix CLI. Logout or slot removal does not erase a host's registered device keys.
+
+The host dials `/host` over WSS with its bearer token. The browser's `/connect/signal?machine=…`
+requires a live login, exact origin and an owner-matching UUID. Each slot is one host
+**installation**; a host can register several local workspaces/machines. Do not share a host
+between untrusted users. `src/rendezvous.ts` supplies independent in-memory signaling slots.
+Only one coordinator is supported per database. A dedicated PostgreSQL advisory lock enforces
+this; abandoning the lease closes the process's sockets. Revocation is local to that process;
+direct SQL changes are not a live revocation interface. A restart drops connections, not agent work.
+
+The coordinator remains trusted for delivery of browser code and initial enrollment. A
+compromised browser origin, shared browser profile or malicious coordinator is outside the
+isolation guarantee. No external identity or traffic test has been performed. See
+[deployment and recovery](DEPLOYMENT.md).
+
+## Deferred local boundary
 
 Keep the listeners private. The local coordinator shares the host OS identity, registry
-and process tree; it is **not** an Internet service. Before splitting hosts from a public
-coordinator, separate key custody and administrative authority, implement account recovery
-and independently authenticated host registration, define offline/revocation policy and
-review the protocol. A running loopback port alone is not proof of host identity. No external
+and process tree; it is **not** an Internet service. Never publish the local preview or
+its owner web endpoint. A running loopback port alone is not proof of host identity. No external
 OAuth, push delivery to closed browsers, relay fallback, public NAT success, native mobile
 or full remote Ink TUI support has been established here.

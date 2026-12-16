@@ -1,9 +1,27 @@
-# Term2 Connect — local Remote Control preview
+# Term2 Connect — Remote Control preview
 
 Run the packaged Term2 web client over a signed WebRTC connection, with a separate
 connector process per device. The existing Term2 daemon owns sessions, approvals,
 provider access and work. The coordinator, connectors and machines in this preview
-belong to **one trusted local OS user**. Nothing here is ready for public exposure.
+belong to **one trusted local OS user** in local mode. The separate **account mode**
+adds GitHub sign-in, PostgreSQL and owner-scoped signaling. It is an allowlisted beta
+candidate, not an Internet-validated service. Do not expose the local owner API.
+
+## Which mode?
+
+| Entry point | Use |
+| --- | --- |
+| `node src/cli.ts serve` | Local host, private registry and optional outbound connector |
+| `npm run cloud` | Account-backed coordinator, no Term2 runtime or machine keys. See [operator guide](DEPLOYMENT.md). |
+| `npm run edge` | Single-uplink loopback experiment, not the account service |
+| `npm start` | Echo probe only, no agent access |
+
+For the account tests install PostgreSQL 16 server/client utilities (`initdb`, `pg_ctl`,
+`pg_dump`, `pg_restore`, `psql`) and run as a non-root user. `npm run test:accounts` uses
+a temporary Unix-socket-only cluster and a local GitHub double. `npm run test:accounts:term2`
+extends that flow through the sibling's packaged web client and isolated daemon. For the
+separate HTTPS, WSS and STUN smoke test run `npm run test:ingress` with Linux unprivileged
+namespaces, Caddy, coturn and OpenSSL. `npm run verify` is the standalone CI gate.
 
 ## Two-process coordination lab
 
