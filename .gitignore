@@ -1,0 +1,3 @@
+node_modules/
+.pairing.json
+*.log

@@ -1,0 +1,25 @@
+{
+  "name": "term2-connect",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/serve.ts",
+    "peer": "node src/peer.ts",
+    "test": "node --test tests/*.test.ts",
+    "test:nat": "bash tests/nat.sh",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@roamhq/wrtc": "0.10.0",
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/ws": "8.18.2",
+    "playwright": "1.63.0",
+    "typescript": "7.0.2"
+  }
+}
