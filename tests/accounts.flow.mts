@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -124,6 +125,7 @@ test(
     assert.notEqual(a.id, b.id);
     assert.equal(a.name, b.name);
     const token = (await alice.locator('output').innerText()).split(' ').at(-1)!;
+    const bobToken = (await bob.locator('output').innerText()).split(' ').at(-1)!;
     const db = await database(databaseUrl);
     try {
       assert.equal(
@@ -269,8 +271,36 @@ test(
     const live = await client(alice, a.id);
     await once(live, 'open');
     const end = once(live, 'close');
-    await alice.getByText('Sign out').click();
-    await end;
+    // Hold Bob's valid host lookup across Alice's logout. A stale admission
+    // must be retried, not classified as a revoked machine credential.
+    const pool = await database(databaseUrl);
+    const blocker = await pool.connect();
+    const bobHost = () => new WebSocket(base + '/host', { headers: { authorization: 'Bearer ' + bobToken } });
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE machines IN ACCESS EXCLUSIVE MODE');
+      const pending = bobHost();
+      const result = once(pending, 'open').catch((error: Error) => error.message);
+      const deadline = AbortSignal.timeout(5000);
+      while (
+        !(
+          await blocker.query(
+            'SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))'
+          )
+        ).rowCount
+      )
+        await delay(10, undefined, { signal: deadline });
+      await alice.getByText('Sign out').click();
+      await end;
+      await blocker.query('COMMIT');
+      assert.match(String(await result), /503/);
+      const retry = bobHost();
+      await hostReady(retry);
+      retry.close();
+    } finally {
+      blocker.release(true);
+      await pool.end();
+    }
     assert.equal((await alice.request.get(origin + '/me')).status(), 401);
     await alice.getByText('Sign in with GitHub').waitFor();
     user = 100;

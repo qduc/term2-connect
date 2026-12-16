@@ -210,7 +210,10 @@ export async function platform(cfg: Config) {
       const before = generation;
       void authorize(req).then(
         (a) => {
-          if (!a || before !== generation) return done(false, 403);
+          if (!a) return done(false, 403);
+          // Another owner's logout/removal also advances the global generation.
+          // Discard the stale decision, but let valid hosts re-authorize.
+          if (before !== generation) return done(false, 503);
           admissions.set(req, a);
           done(true);
         },
