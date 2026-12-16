@@ -1,7 +1,6 @@
-import { createServer } from 'node:http';
+import { browserServer } from './shell.ts';
 import { fork, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import { Registry, token, valid } from './access.ts';
 import { prepareUI } from './ui.ts';
@@ -13,50 +12,12 @@ async function terminate(child: ChildProcess) {
   await exited;
 }
 
-const assets = new Map(
-  ['channel.js', 'link.js', 'session.js', 'browser.js', 'bootstrap.js', 'devices.html'].map((file) => [
-    '/connect/' + file,
-    readFileSync(
-      new URL(
-        ['channel.js', 'link.js', 'session.js'].includes(file) ? file : '../public/' + file,
-        import.meta.url
-      )
-    ),
-  ])
-);
-
 export async function local(directory: string, port: number) {
   const registry = new Registry(directory);
   const ui = await prepareUI();
   const peers = new Map<WebSocket, { name: string; id: string; child: ChildProcess; active: boolean }>();
   let address = '';
-  const server = createServer(async (req, res) => {
-    res.setHeader('cache-control', 'no-store');
-    res.setHeader('x-frame-options', 'DENY');
-    res.setHeader('x-content-type-options', 'nosniff');
-    res.setHeader('referrer-policy', 'no-referrer');
-    try {
-      if (req.headers.host !== address || req.method !== 'GET') return res.writeHead(403).end();
-      const path = req.url!.split('?')[0];
-      if (path === '/favicon.ico') return res.writeHead(204).end();
-      if (path === '/connect') {
-        res.writeHead(302, { location: '/connect/devices.html' }).end();
-        return;
-      }
-      const asset = assets.get(path);
-      if (asset)
-        return res
-          .writeHead(200, {
-            'content-type': path.endsWith('html') ? 'text/html; charset=utf-8' : 'text/javascript',
-          })
-          .end(asset);
-      const item = ui.get(path);
-      if (!item) return res.writeHead(404).end();
-      res.writeHead(200, { 'content-type': item.mime }).end(item.data);
-    } catch {
-      res.writeHead(502).end('Term2 web UI unavailable. Check your host and reload.');
-    }
-  });
+  const server = browserServer(ui, () => address);
   const sockets = new WebSocketServer({
     server,
     path: '/connect/signal',

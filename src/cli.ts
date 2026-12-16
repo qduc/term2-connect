@@ -3,8 +3,9 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { createServer, createConnection } from 'node:net';
 import { once } from 'node:events';
-import { chmodSync, lstatSync, unlinkSync } from 'node:fs';
+import { chmodSync, lstatSync, readFileSync, unlinkSync } from 'node:fs';
 import { local } from './local.ts';
+import { uplink } from './uplink.ts';
 
 const dir = resolve(process.env.TERM2_CONNECT_DIR ?? `${homedir()}/.term2-connect`);
 const path = resolve(dir, 'control.sock');
@@ -55,6 +56,9 @@ async function serve(port: number) {
   if (Buffer.byteLength(path) > 103) throw Error('Use a shorter TERM2_CONNECT_DIR');
   process.umask(0o077);
   const app = await local(dir, port);
+  const edge = process.env.CONNECT_EDGE;
+  let online = false;
+  let disconnect: (() => void) | undefined;
   const control = createServer((socket) => {
     socket.on('error', () => socket.destroy());
     socket.setTimeout(6000, () => socket.destroy());
@@ -74,6 +78,7 @@ async function serve(port: number) {
   async function stop() {
     if (stopping) return;
     stopping = true;
+    disconnect?.();
     control.close();
     await app.close();
   }
@@ -90,7 +95,7 @@ async function serve(port: number) {
       app.registry.add(name, value);
     }
     if (action === 'enable' || action === 'pair')
-      return { url: app.url + '/connect', ...app.registry.pair(name) };
+      return { url: (edge ?? app.url) + '/connect', ...app.registry.pair(name) };
     if (action === 'revoke' || action === 'disable') {
       if (action === 'revoke' && !value) throw Error('Device ID required');
       await app.revoke(name, action === 'revoke' ? value : undefined);
@@ -106,7 +111,7 @@ async function serve(port: number) {
         }))
       );
     if (action === 'devices') return status.machines;
-    if (action === 'status') return status;
+    if (action === 'status') return { ...status, ...(edge ? { edge, online } : {}) };
     if (action === 'stop') {
       void stop();
       return { ok: true };
@@ -128,10 +133,18 @@ async function serve(port: number) {
     control.listen(path);
     await once(control, 'listening');
     chmodSync(path, 0o600);
+    if (edge) {
+      const token = readFileSync(process.env.CONNECT_TOKEN_FILE ?? 'link.key', 'utf8').trim();
+      disconnect = uplink(app.url, edge, token, (value) => {
+        online = value;
+        if (value) console.log(`${edge}/connect`);
+      });
+    }
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
-    console.log(`${app.url}/connect`);
+    if (!edge) console.log(`${app.url}/connect`);
   } catch (e) {
+    control.close();
     await app.close();
     throw e;
   }

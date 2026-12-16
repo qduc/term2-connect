@@ -51,3 +51,4 @@ jobs:
       - run: npm ci --include=dev
       - run: npx playwright install --with-deps chromium
       - run: npm run test:control && npm run test:term2
+      - run: npm run export:ui && test -s ui.json

@@ -10,6 +10,8 @@
   },
   "scripts": {
     "control": "node src/cli.ts",
+    "export:ui": "node src/export-ui.ts",
+    "edge": "node src/edge.ts",
     "start": "node src/serve.ts",
     "peer": "node src/peer.ts",
     "test": "node --test tests/*.test.ts",

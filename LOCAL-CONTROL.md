@@ -83,6 +83,30 @@ an admitted agent turn. The byte transport's ACKs are not application confirmati
 * No automatic resubmission of mutations. Use the session's authoritative history after
   lost acknowledgments. The existing UI handles direct-wire snapshots and replay.
 
+## Separate edge
+
+In split mode the owner runs the same local control service with `CONNECT_EDGE` set.
+`src/uplink.ts` opens one outbound WebSocket to the separate `src/rendezvous.ts` server
+using a dedicated, pre-provisioned random 32-byte bearer credential. That credential
+is **not** a machine signing key. It authenticates one trusted host installation, not
+user accounts. The edge tracks presence and at most 16 signaling attachments in memory.
+It serves only the exported UI and fixed client assets, never `/api` or a caller-chosen
+proxy target. The host opens a fixed loopback signaling socket per browser. Browser and
+host exchange the same enrollment and signed negotiation frames as in local mode.
+
+The edge remains trusted for UI delivery and sees short-lived enrollment keys, public
+identities, ICE metadata and SDP. Heartbeats detect a dead link. Reconnection backs off
+from 250 ms to 10 s. A signaling outage closes affected attachments, not daemon work;
+reopen the page after reconnection. There is no offline grant lease or automatic mutation
+retry. This mode does not claim that a connection survives loss of the coordinator.
+
+`tests/nat.sh` uses disposable Linux network namespaces. In the full product flow,
+both the browser and host reach the router's edge listener through separate test-only
+TCP adapters. UDP crosses the NAT router independently. The lab shares the filesystem
+and UID; it proves network separation, not OS privilege separation. A hostile coordinator,
+public TLS, multi-owner routing, independent key recovery and real carrier networks remain
+outside this test. Don't port-forward these listeners.
+
 ## Deferred boundary
 
 Keep the listeners private. The local coordinator shares the host OS identity, registry

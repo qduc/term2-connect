@@ -5,6 +5,33 @@ connector process per device. The existing Term2 daemon owns sessions, approvals
 provider access and work. The coordinator, connectors and machines in this preview
 belong to **one trusted local OS user**. Nothing here is ready for public exposure.
 
+## Two-process coordination lab
+
+`src/edge.ts` is a separate, **loopback-only** coordinator. It serves a pre-rendered UI
+and admits one outbound host installation, which can own multiple local registrations.
+The host still owns device grants, machine signing keys, native peer processes and the
+owner API. The edge does not need a Term2 checkout, private registry, native WebRTC or
+agent credentials at runtime. See [the split topology](LOCAL-CONTROL.md#separate-edge).
+
+```sh
+# Once on the trusted build machine, with Term2 already built:
+npm run export:ui
+node -e "const fs=require('node:fs');fs.writeFileSync('link.key',require('node:crypto').randomBytes(32).toString('base64url'),{mode:0o600,flag:'wx'})"
+# Terminal A, using the exported ui.json and the same private link.key:
+npm run edge
+# Terminal B, alongside the existing owner term2-web:
+CONNECT_EDGE=http://127.0.0.1:8790 node src/cli.ts serve 8788
+```
+
+Then use `enable` or `pair` below. Use the returned port **8790** for the browser.
+`status` reports the outbound link. Keep `link.key` private; never put it in the UI or a
+repository. Both files are deliberately created exclusively, not overwritten. Use
+`CONNECT_UI` on the edge and `CONNECT_TOKEN_FILE` on both processes for alternative
+paths. To run the edge from a minimal directory, copy `package.json`, `public/`,
+`src/{edge,rendezvous,shell}.ts`, `src/{channel,link,session}.js` and the exported UI,
+install the pinned `ws` dependency and provision the link secret separately. This is
+not a public deployment recipe.
+
 ## Try it locally
 
 Use Node 24 on Linux with the `term2` and `term2-connect` checkouts side by side.
@@ -98,7 +125,7 @@ Install Chromium using `npx playwright install chromium` if not already installe
 | `npm run test:nat` | 10 MiB echo across the isolated IPv4 router below |
 | `npm run test:control` | Two local host fixtures, key mismatch, path denial, stream cancellation and revocation |
 | `npm run test:term2` | Real desktop Chromium, packaged UI and daemon, persistent grants, approval across restart, CLI watch/abort and detached work |
-| `npm run test:term2:nat` | Same real product with a 390×844 touch Chromium browser behind source NAT; verifies direct access to the owner's HTTP endpoint fails |
+| `npm run test:term2:nat` | Three isolated network stacks: 390×844 touch Chromium behind NAT, independent edge, and outbound host. Direct owner HTTP access fails; edge restart and approval recovery must succeed. |
 
 The last two suites use the sibling Term2 checkout's test helpers and isolated home.
 The NAT tests require Linux namespace support and tools listed below. Startup and shutdown
