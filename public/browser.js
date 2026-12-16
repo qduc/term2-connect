@@ -1,0 +1,146 @@
+import { dial, enroll } from './session.js';
+
+const signal = () => new WebSocket(`ws://${location.host}/connect/signal`);
+const devices = new Promise((resolve, reject) => {
+  const open = indexedDB.open('term2-devices', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('devices', { keyPath: 'id' });
+  open.onsuccess = () => resolve(open.result);
+  open.onerror = () => reject(open.error);
+});
+async function store(op, arg) {
+  const db = await devices;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('devices', op === 'put' || op === 'delete' ? 'readwrite' : 'readonly');
+    const req = tx.objectStore('devices')[op](arg);
+    tx.oncomplete = () => resolve(req.result);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+function select(device, session) {
+  sessionStorage.setItem('term2-device', device.id);
+  location.assign(session ? '/?agentSession=' + encodeURIComponent(session) : '/');
+}
+function button(label, click) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = click;
+  return b;
+}
+
+// Session titles are requested directly, never sent through signaling. Fetch on
+// demand so simply opening the picker doesn't wake every paired machine.
+async function inspect(d, detail) {
+  let connection;
+  detail.textContent = 'Connecting…';
+  try {
+    connection = await dial(d, signal, RTCPeerConnection, () => {});
+    const res = await connection.request(
+      new Request(new URL('/api/agent/sessions?limit=20', location.origin), {
+        signal: AbortSignal.timeout(10000),
+      })
+    );
+    if (!res.ok) throw Error('Host unavailable');
+    const { sessions } = await res.json();
+    const rank = { awaiting_interaction: 0, running: 1, interrupted: 2 };
+    const labels = {
+      awaiting_interaction: 'Needs you',
+      running: 'Running',
+      interrupted: 'Interrupted',
+      idle: 'Idle',
+      closed: 'Closed',
+    };
+    detail.textContent = sessions.length ? 'Recent sessions' : 'No sessions yet';
+    for (const s of sessions.sort((a, b) => (rank[a.status] ?? 3) - (rank[b.status] ?? 3))) {
+      detail.append(
+        button(`${labels[s.status] ?? s.status} · ${s.title || 'Untitled'}`, () => select(d, s.id))
+      );
+    }
+  } catch {
+    detail.textContent = 'Could not reach this machine. Check the host or pair again.';
+  } finally {
+    connection?.close();
+  }
+}
+async function render() {
+  const list = document.querySelector('section');
+  for (const d of await store('getAll')) {
+    const row = document.createElement('article'),
+      detail = document.createElement('div');
+    row.append(
+      button(`${d.name} · ${d.id.slice(0, 8)}`, () => select(d)),
+      button('Check activity', async (event) => {
+        const trigger = event.currentTarget;
+        trigger.disabled = true;
+        try {
+          await inspect(d, detail);
+        } finally {
+          trigger.disabled = false;
+        }
+      }),
+      button('Forget', async () => {
+        await store('delete', d.id);
+        row.remove();
+        document.querySelector('output').value =
+          'Key removed from this browser. Revoke the device on the host to end existing connections.';
+      }),
+      detail
+    );
+    list.append(row);
+  }
+  const form = document.querySelector('form');
+  const output = document.querySelector('output');
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const code = form.elements.code.value.trim();
+    form.reset();
+    try {
+      output.value = 'Pairing…';
+      const device = await enroll(signal, code);
+      await store('put', device);
+      select(device);
+    } catch {
+      output.value = 'Could not pair. Request a new one-time key on the host.';
+    }
+  };
+}
+if (location.pathname === '/connect/devices.html') void render();
+
+// Never retarget a still-open chat when navigating between machine selections.
+const selectedDevice = sessionStorage.getItem('term2-device');
+let connection, notice;
+function show(text) {
+  if (!notice) {
+    notice = document.createElement('div');
+    notice.style.cssText =
+      'position:fixed;z-index:2147483647;top:8px;left:50%;transform:translateX(-50%);background:#26262b;color:white;padding:8px 14px;font:14px system-ui;border-radius:6px';
+    notice.setAttribute('role', 'status');
+    document.body.append(notice);
+  }
+  const link = document.createElement('a');
+  link.href = '/connect';
+  link.textContent = 'Machines';
+  link.style.color = 'inherit';
+  notice.replaceChildren(text + ' · ', link);
+}
+async function connect() {
+  const id = selectedDevice;
+  const d = id && (await store('get', id));
+  if (!d) {
+    location.replace('/connect');
+    throw Error('Select a machine');
+  }
+  const transport = await dial(d, signal, RTCPeerConnection, (revoked) => {
+    if (!revoked) connection = undefined;
+    if (revoked && sessionStorage.getItem('term2-device') === id) sessionStorage.removeItem('term2-device');
+    show(revoked ? 'Access removed' : 'Disconnected — reload to resume');
+  });
+  notice?.remove();
+  notice = undefined;
+  document.title = d.name + ' · Term2';
+  return transport;
+}
+export async function remote(req) {
+  if (new URL(req.url).pathname === '/api/term2/lan') return new Response(null, { status: 404 });
+  connection ??= connect();
+  return (await connection).request(req);
+}

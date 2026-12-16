@@ -1,10 +1,120 @@
-# Term2 Connect — direct path experiment
+# Term2 Connect — local Remote Control preview
+
+Run the packaged Term2 web client over a signed WebRTC connection, with a separate
+connector process per device. The existing Term2 daemon owns sessions, approvals,
+provider access and work. The coordinator, connectors and machines in this preview
+belong to **one trusted local OS user**. Nothing here is ready for public exposure.
+
+## Try it locally
+
+Use Node 24 on Linux with the `term2` and `term2-connect` checkouts side by side.
+Build `term2` first (`pnpm install`, `pnpm build`, then `node scripts/build-web.mjs`)
+or use an existing matching build. Install this repo with `npm ci --include=dev`.
+Run each command from `term2-connect`. No package publication or global install required.
+
+```sh
+# Terminal 1: or reuse an already running, trusted loopback term2-web
+node ../term2/dist/web.js --port 8787
+
+# Terminal 2: independent control service, NOT the echo probe
+node src/cli.ts serve 8788
+
+# Terminal 3: register the machine and mint the first one-use key
+node src/cli.ts enable dev http://127.0.0.1:8787
+```
+
+Add a folder in the **owner** interface on port 8787 first. Only register trusted
+Term2 endpoints. Open `http://127.0.0.1:8788/connect` and paste the `code` from
+`enable`. A key expires after five minutes, on use, on replacement or at service stop.
+Return to `/connect` to switch machines or choose **Check activity**. It requests the
+20 most recent sessions from that machine and sorts pending decisions first. The picker
+doesn't keep a cloud copy. **Forget** drops the browser key, not the host grant.
+
+```sh
+node src/cli.ts status
+node src/cli.ts doctor
+node src/cli.ts devices
+node src/cli.ts pair dev                 # another browser key
+node src/cli.ts revoke dev DEVICE_ID     # disconnect one browser or terminal
+node src/cli.ts disable dev              # remove this registration and all its grants
+node src/cli.ts stop                     # leave Term2 running
+```
+
+The browser stores non-exportable signing keys in IndexedDB. Keep the preview port and
+host spelling stable; a changed origin has separate browser storage. The preview uses a
+single browser origin for all of this owner's hosts, so browser preferences and drafts
+are **not** a tenant-isolation boundary. After a disconnection, reopen the chat or reload
+to recover authoritative state. Check the result before resending an interrupted command.
+
+### Terminal device
+
+Pair separately before disabling the machine. The terminal gets no generic daemon RPC
+access. It uses the same authenticated WebRTC client as Chromium, not an SSH tunnel or a
+second engine. This is a **command-line client**, not a full Ink TUI attachment.
+
+```sh
+node src/cli.ts pair dev | node src/cli.ts login
+node src/cli.ts machines
+node src/cli.ts workspaces dev
+node src/cli.ts sessions dev
+node src/cli.ts create dev WORKSPACE_ID
+printf '%s' 'Summarize the project' | node src/cli.ts send dev SESSION_ID
+node src/cli.ts watch dev SESSION_ID
+node src/cli.ts abort dev SESSION_ID TURN_ID
+node src/cli.ts forget dev
+```
+
+Use `workspaces[].workspaceId`, `session.id` from create, and `turnId` from send.
+`watch` emits escaped SSE lines for up to an hour. Interrupting `watch` does not abort
+the agent. Only send real prompts if you intend to use the host's configured provider.
+The automated tests below use a local model double instead.
+
+### Service management
+
+`node src/cli.ts install-units DIRECTORY` stages three non-overwriting Linux user units.
+Omit `DIRECTORY` to write to `~/.config/systemd/user`. Review paths, port availability,
+user environment, provider setup and the current daemon's ownership before activating
+anything. `systemd-analyze --user verify DIRECTORY/*.service` checks the generated units.
+They use absolute Node and checkout paths; regenerate if those move. The CLI does **not**
+start, replace or enable services. On a dedicated host with no existing daemon, the owner
+can use `systemctl --user daemon-reload` and `systemctl --user enable --now term2-connect.service`.
+User manager persistence after logout depends on the OS configuration. No reboot or login
+persistence is implied by unit-file verification.
+
+`TERM2_DIST` selects a trusted installed `dist/`. `TERM2_CONNECT_DIR` (default
+`~/.term2-connect`) holds the private host registry and administrative Unix socket.
+`TERM2_CLIENT_DIR` (default `~/.term2-devices`) holds terminal private keys. Keep these
+directories outside repositories and protected. There is no password encryption at rest.
+
+### Verification
+
+Install Chromium using `npx playwright install chromium` if not already installed. Run
+`npm run verify:local` for the following checks, with no external endpoints required:
+
+| Command | Boundary |
+| --- | --- |
+| `npm run check` | TypeScript project and opted-in JS checks |
+| `npm test` | Browser echo, pairing failures and bounded transfer under a stalled receiver |
+| `npm run test:nat` | 10 MiB echo across the isolated IPv4 router below |
+| `npm run test:control` | Two local host fixtures, key mismatch, path denial, stream cancellation and revocation |
+| `npm run test:term2` | Real desktop Chromium, packaged UI and daemon, persistent grants, approval across restart, CLI watch/abort and detached work |
+| `npm run test:term2:nat` | Same real product with a 390×844 touch Chromium browser behind source NAT; verifies direct access to the owner's HTTP endpoint fails |
+
+The last two suites use the sibling Term2 checkout's test helpers and isolated home.
+The NAT tests require Linux namespace support and tools listed below. Startup and shutdown
+are bounded. During the deliberate coordinator outage a browser socket refusal or a
+test-pipe reset is expected; recovery requires a fresh connection and a completed turn.
+
+See [the trust and transport contract](LOCAL-CONTROL.md) for limitations and the work
+required before separating the cloud coordinator from the host.
+
+## Original direct path experiment
 
 Can a browser behind NAT reach a Node WebRTC peer on a routable machine without sending
 application data through our server? This first slice tests that path with a single random
 echo, **not remote access to a shell or agent**. It is a lab tool, not a public identity service.
 
-## Reproduce
+### Reproduce
 
 Node 24, npm, Linux with a supported native `@roamhq/wrtc` build, and Chromium:
 
@@ -52,7 +162,7 @@ The default page echoes a UUID. `/#large` adds Unicode test data for a 10,485,79
 round trip, compared byte for byte in both browser suites. A separate native peer deliberately
 withholds ACKs to check the in-flight limit and disconnect handling.
 
-## Manual echo
+### Manual echo
 
 1. `npm start` listens on `127.0.0.1:8787` for five minutes. `PORT` overrides the port.
    It exclusively creates `.pairing.json` (mode 0600). Don't publish this file or log its contents.
@@ -68,7 +178,7 @@ instead of a local file. Supply keys privately, never as URL parameters. `STUN_U
 optional (`stun:hostname:port`); set it on both the server and peer to test an authorized
 STUN endpoint. Neither automated test needs an external service. There is no TURN fallback.
 
-## Boundary and wire
+### Echo-only boundary and wire
 
 `src/signaling.ts` serves the probe and `/signal`. One process admits one pair with distinct
 256-bit bearer keys. In either order, host sends `{type:'offer',key,sdp}` and browser sends

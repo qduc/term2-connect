@@ -1,0 +1,196 @@
+import { link } from './link.js';
+
+const encoder = new TextEncoder();
+const algorithm = { name: 'ECDSA', namedCurve: 'P-256' };
+const digest = { name: 'ECDSA', hash: 'SHA-256' };
+const base64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const transcript = (...fields) => encoder.encode(JSON.stringify(['term2-local-v1', ...fields]));
+const sign = async (key, ...fields) => base64(await crypto.subtle.sign(digest, key, transcript(...fields)));
+export async function enroll(signal, code, exportable = false) {
+  const keys = await crypto.subtle.generateKey(algorithm, exportable, ['sign', 'verify']);
+  const key = base64(await crypto.subtle.exportKey('spki', keys.publicKey));
+  const proof = await sign(keys.privateKey, 'enroll', code, key);
+  const enrolled = await new Promise((resolve, reject) => {
+    const ws = signal();
+    const timeout = setTimeout(() => ws.close(), 15000);
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type === 'challenge') ws.send(JSON.stringify({ type: 'enroll', key, code, proof }));
+      else if (m.type === 'enrolled') resolve(m);
+    };
+    ws.onclose = () => {
+      clearTimeout(timeout);
+      reject(Error('Pairing failed'));
+    };
+  });
+  return { ...enrolled, key: keys.privateKey };
+}
+export async function dial(d, signal, Peer, ended) {
+  const { id } = d;
+  const host = await crypto.subtle.importKey('spki', decode(d.host), algorithm, false, ['verify']);
+  const ws = signal(),
+    peer = new Peer({ iceServers: [] });
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => stop(), 30000);
+    let nonce,
+      closed = false,
+      transport;
+    function stop(revoked = false) {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timeout);
+      transport?.end();
+      ws.close();
+      peer.close();
+      reject(Error('Connection closed'));
+      ended(revoked);
+    }
+    ws.onclose = (e) => stop(e.code === 4003 || e.code === 4004);
+    peer.onconnectionstatechange = () => {
+      if (peer.connectionState === 'failed') stop();
+    };
+    peer.ondatachannel = ({ channel }) => {
+      channel.onclose = () => stop();
+      transport = client(channel);
+      const ready = () => {
+        clearTimeout(timeout);
+        resolve({ request: transport.request, close: () => stop() });
+      };
+      if (channel.readyState === 'open') ready();
+      else channel.onopen = ready;
+    };
+    ws.onmessage = async (e) => {
+      try {
+        const m = JSON.parse(e.data);
+        if (m.type === 'challenge') {
+          nonce = m.nonce;
+          ws.send(
+            JSON.stringify({
+              type: 'join',
+              name: d.name,
+              id,
+              proof: await sign(d.key, 'join', d.name, id, nonce),
+            })
+          );
+          return;
+        }
+        if (
+          m.type !== 'offer' ||
+          !(await crypto.subtle.verify(
+            digest,
+            host,
+            decode(m.signature),
+            transcript('offer', d.name, id, nonce, m.sdp)
+          ))
+        )
+          return stop();
+        const gathered = new Promise(
+          (resolve) =>
+            (peer.onicecandidate = (e) => {
+              if (!e.candidate) resolve();
+            })
+        );
+        await peer.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+        await peer.setLocalDescription(await peer.createAnswer());
+        await gathered;
+        const sdp = peer.localDescription.sdp;
+        ws.send(
+          JSON.stringify({
+            type: 'answer',
+            sdp,
+            proof: await sign(d.key, 'answer', d.name, id, nonce, m.sdp, sdp),
+          })
+        );
+      } catch {
+        stop();
+      }
+    };
+  });
+}
+
+function client(channel) {
+  let next = 0,
+    closed = false;
+  const pending = new Map();
+  const stream = link(channel, (frame) => pending.get(frame.id)?.accept(frame));
+  function send(frame) {
+    stream.send(frame).catch(() => stream.close());
+  }
+  return {
+    end() {
+      closed = true;
+      for (const p of pending.values()) p.fail(Error('Disconnected'));
+      stream.close();
+    },
+    async request(req) {
+      const body = req.method === 'POST' ? await req.text() : undefined;
+      req.signal.throwIfAborted();
+      if (closed || pending.size >= 30) throw Error('Remote connection unavailable');
+      const id = ++next,
+        url = new URL(req.url);
+      return new Promise((resolve, reject) => {
+        let controller,
+          credit = false;
+        const deadline = setTimeout(() => {
+          send({ type: 'cancel', id });
+          fail(Error('Host timed out'));
+        }, 40000);
+        function release() {
+          clearTimeout(deadline);
+          pending.delete(id);
+          req.signal.removeEventListener('abort', cancel);
+        }
+        function fail(e) {
+          release();
+          if (controller) controller.error(e);
+          else reject(e);
+        }
+        function cancel() {
+          send({ type: 'cancel', id });
+          fail(req.signal.reason ?? Error('Cancelled'));
+        }
+        function pull() {
+          if (credit) {
+            credit = false;
+            send({ type: 'pull', id });
+          }
+        }
+        function accept(frame) {
+          if (frame.type === 'error') {
+            if (controller) return fail(Error('Upstream interrupted'));
+            release();
+            resolve(
+              Response.json(
+                { error: { message: frame.status === 403 ? 'Local-only operation' : 'Host unavailable' } },
+                { status: frame.status }
+              )
+            );
+          } else if (frame.type === 'head') {
+            if (frame.headers['content-type']?.includes('text/event-stream')) clearTimeout(deadline);
+            const content = [204, 205, 304].includes(frame.status)
+              ? null
+              : new ReadableStream({
+                  start(c) {
+                    controller = c;
+                  },
+                  pull,
+                  cancel,
+                });
+            resolve(new Response(content, { status: frame.status, headers: frame.headers }));
+          } else if (frame.type === 'chunk') {
+            controller.enqueue(encoder.encode(frame.text));
+            credit = true;
+            if (controller.desiredSize > 0) pull();
+          } else if (frame.type === 'end') {
+            release();
+            controller?.close();
+          }
+        }
+        pending.set(id, { fail, accept });
+        req.signal.addEventListener('abort', cancel, { once: true });
+        send({ type: 'request', id, method: req.method, path: url.pathname + url.search, body });
+      });
+    },
+  };
+}

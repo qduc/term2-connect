@@ -27,9 +27,15 @@ exec timeout 45 unshare -Urnpf --mount-proc --kill-child bash --norc -euo pipefa
   nsenter -t "$h" -n ip route add default via 172.24.0.1
   sysctl -q -w net.ipv4.ip_forward=1
   iptables -t nat -A POSTROUTING -s 10.23.0.0/24 -o wan -p udp -j MASQUERADE
-  # Only the one signaling WebSocket crosses this test pipe; no UDP forwarding via socat.
-  nsenter -t "$h" -n socat TCP4-LISTEN:8787,bind=127.0.0.1,reuseaddr "EXEC:nsenter -t $b -n socat STDIO TCP4\:127.0.0.1\:8787" &
   trap "iptables -t nat -L POSTROUTING -vnx" EXIT
-  PROBE_HOST_NETNS=$h nsenter -t "$b" -n node --test --test-name-pattern="real browser" tests/connect.test.ts
+  if [[ ${TERM2_TEST_CONTROL_NAT:-} == 1 ]]; then
+    # Expose just the coordinator page and signaling socket in the browser namespace.
+    # The daemon and its HTTP BFF remain unreachable on host loopback.
+    nsenter -t "$b" -n socat TCP4-LISTEN:8788,bind=127.0.0.1,reuseaddr,fork "EXEC:nsenter -t $h -n socat STDIO TCP4\:127.0.0.1\:8788" &
+    TERM2_TEST_BROWSER_NETNS=$b nsenter -t "$h" -n node --import ../term2/node_modules/tsx/dist/loader.mjs --test tests/term2.flow.mts
+  else
+    nsenter -t "$h" -n socat TCP4-LISTEN:8787,bind=127.0.0.1,reuseaddr "EXEC:nsenter -t $b -n socat STDIO TCP4\:127.0.0.1\:8787" &
+    PROBE_HOST_NETNS=$h nsenter -t "$b" -n node --test --test-name-pattern="real browser" tests/connect.test.ts
+  fi
   iptables -t nat -L POSTROUTING -vnx | grep -Eq "^[[:space:]]*[1-9][0-9]* .*MASQUERADE"
 '

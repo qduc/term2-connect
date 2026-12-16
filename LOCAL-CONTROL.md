@@ -1,0 +1,94 @@
+# Local control: interface and trust contract
+
+This is the local single-owner topology, not a deployable cloud control plane.
+
+```text
+owner CLI -> private Unix control socket -> loopback coordinator
+                                               | IPC per authenticated device
+browser or terminal <--- signed WebRTC ------> connector child -> loopback Term2 web BFF
+                                                                          -> gateway -> daemon
+```
+
+## Owners and lifecycle
+
+* `src/cli.ts` is the administrative interface. It checks the running owner BFF before
+  registering a fixed `http://127.0.0.1:PORT` origin. Use a stable port under the owner's
+  control. `doctor` probes workspace discovery; it does not verify provider credentials.
+* `src/access.ts` is a single-writer, local file registry, not a database for competing
+  coordinators. Host identities, device public keys and origins survive a restart. The
+  containing directory must be owned by the current UID and inaccessible to other users.
+  Writes replace a private file by rename. Enrollment keys live only in memory.
+* `src/local.ts` serves the prepared UI and `/connect/signal` only on IPv4 loopback. It
+  checks Host and WebSocket Origin. It does not accept HTTP operations under `/api`.
+  Status exposes identifiers and active attachments, not key material or conversation data.
+* `src/ui.ts` renders a fresh trusted local Next build once without passing gateway
+  credentials and closes that renderer. Static assets come from the installed build,
+  **not** from a registered machine. The preview inserts `public/bootstrap.js` before
+  hydration to route same-origin API fetches into `public/browser.js`. This depends on
+  the current Next HTML and asset conventions. It is a preview adapter, not a general
+  Next reverse proxy. A released web client should have an explicit transport entry point.
+* `src/connector.ts` is the only server process loading native WebRTC. It verifies a grant
+  before offering and again before applying an answer. Closing the control socket, channel,
+  or coordinator releases the attachment. The web launcher, gateway and daemon are separate.
+  No claims about surviving OS shutdown or resuming an arbitrary killed shell process.
+
+## Enrollment and signaling
+
+The trusted user hands a fresh 192-bit one-use key to a browser or terminal. It signs
+the enrollment transcript with a newly generated P-256 key. The coordinator checks that
+proof and consumes the key on successful registration. The device pins the returned
+host public key. This first exchange **trusts the local service and its browser code**.
+
+`src/session.js` is shared between Chromium and the terminal. Signatures cover UTF-8
+JSON arrays prefixed with `term2-local-v1`. A fresh challenge binds a join to machine and
+device IDs. The host signs the offer including that challenge, and the client signs both
+offer and answer, binding the negotiated DTLS fingerprints. This is not an independent
+security audit or a zero-knowledge claim. SDP still discloses connection metadata.
+The WebSocket remains open for liveness and revocation, not session data. The local
+server caps connections at 16 and pings every 15 seconds. A missed pong by the next
+interval ends the attachment. The agent need not stop when this happens.
+
+Revoking persists removal first, invalidates pending enrollment for the machine and waits
+for matching child exits before acknowledging success. A four-second exit timeout reports
+failure. Revocation does not undo commands already accepted by the daemon. `disable`
+removes the machine entirely. Dropping local device storage alone does not revoke access.
+
+## Data path and limits
+
+`src/routes.ts` is the host-side allowlist, before `src/bridge.ts` contacts the fixed BFF.
+The BFF retains its own request validation, signed gateway assertions and execution policy.
+The client can read workspace/session lists, session event streams, settings projections,
+skills and models, create chats in existing workspaces, submit messages, interrupt a turn,
+answer interactions, and discover/configure model selection and reasoning effort. These
+are trusted owner capabilities, **not** a sandbox for untrusted collaborators. Tool use
+and approval decisions can have real host side effects.
+
+Unlisted operations return 403, including changing approval mode, credentials, global
+settings, workspace grants, running generic session commands or browsing new roots.
+Some controls in the reused local UI remain visible but unavailable. Binary downloads,
+image references, file previews, and full settings management are not provided by this
+adapter. No forwarding of browser auth headers, cookies, arbitrary destinations or redirects.
+
+`src/link.js` serializes JSON envelopes over `term2-bytes-v1`. Client request IDs are
+strictly increasing per connection. `request` carries an operation, `head` precedes
+UTF-8 `chunk` frames, and `end` or `error` terminates the response. `pull` acknowledges
+consumer capacity per stream. `cancel` aborts the corresponding upstream fetch, not
+an admitted agent turn. The byte transport's ACKs are not application confirmation.
+
+* 30 concurrent client requests, 32 host transfers, at most 64 queued messages / 8 MiB
+  in the application sender. POST bodies are limited to 1,048,576 JS string code units.
+* 64 KiB upstream slices; one outstanding chunk per response. A stalled consumer times
+  out after 30 seconds. The host bounds non-streaming operations and header wait at 30 s;
+  the client adds a 40 s deadline. SSE subscriptions can remain idle after headers.
+* No automatic resubmission of mutations. Use the session's authoritative history after
+  lost acknowledgments. The existing UI handles direct-wire snapshots and replay.
+
+## Deferred boundary
+
+Keep the listeners private. The local coordinator shares the host OS identity, registry
+and process tree; it is **not** an Internet service. Before splitting hosts from a public
+coordinator, separate key custody and administrative authority, implement account recovery
+and independently authenticated host registration, define offline/revocation policy and
+review the protocol. A running loopback port alone is not proof of host identity. No external
+OAuth, push delivery to closed browsers, relay fallback, public NAT success, native mobile
+or full remote Ink TUI support has been established here.

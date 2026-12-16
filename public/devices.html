@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Machines · Term2 Connect</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 15px/1.5 system-ui;
+    }
+    main {
+      max-width: 28rem;
+      margin: 12vh auto;
+      padding: 1rem;
+    }
+    small {
+      opacity: 0.7;
+    }
+    h1 {
+      font-size: 1.5rem;
+    }
+    input,
+    button {
+      font: inherit;
+      border: 1px solid #8887;
+      border-radius: 6px;
+      padding: 0.6rem 0.8rem;
+      box-sizing: border-box;
+    }
+    input {
+      min-width: 0;
+      flex: 1;
+    }
+    button {
+      cursor: pointer;
+    }
+    form {
+      display: flex;
+      gap: 0.5rem;
+      margin: 0.5rem 0;
+    }
+    form button {
+      background: #4f46e5;
+      color: white;
+    }
+    section button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      margin: 0.4rem 0;
+      overflow-wrap: anywhere;
+    }
+    article {
+      padding-bottom: 1rem;
+      border-bottom: 1px solid #8885;
+    }
+    article > button:first-child {
+      font-weight: 600;
+    }
+    article > button:not(:first-child) {
+      display: inline-block;
+      width: auto;
+      margin-right: 0.5rem;
+      font-size: 0.9rem;
+    }
+    section {
+      margin-bottom: 2rem;
+    }
+    output {
+      display: block;
+      margin: 1rem 0;
+    }
+  </style>
+  <main>
+    <small>Term2 Connect · Local preview</small>
+    <h1>Machines</h1>
+    <section aria-label="Paired machines"></section>
+    <label for="code">Pair a trusted machine</label>
+    <form>
+      <input
+        id="code"
+        name="code"
+        type="password"
+        autocomplete="off"
+        placeholder="One-time key"
+        required
+      /><button>Pair</button>
+    </form>
+    <small
+      >Only pair a device you trust to control your coding agent. Get a key on the host with
+      <code>term2-connect pair NAME</code>.</small
+    >
+    <output role="status"></output>
+  </main>
+  <script type="module" src="/connect/browser.js"></script>
+</html>

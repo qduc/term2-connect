@@ -1,0 +1,95 @@
+import { link } from './link.js';
+import { permit, type RequestFrame } from './routes.ts';
+
+// Never forward HTTP credentials, redirects, or arbitrary URLs. One credit per response
+// chunk: an unread SSE response must neither grow without limit nor block other streams.
+export function bridge(channel: RTCDataChannel, origin: string) {
+  type Transfer = { controller: AbortController; resume?: () => void };
+  const active = new Map<number, Transfer>();
+  let last = 0;
+  const wire = link(channel, (frame) => {
+    const id = frame.id;
+    if (!Number.isSafeInteger(id) || id < 1) return wire.close();
+    const current = active.get(id);
+    if (frame.type === 'cancel') {
+      current?.controller.abort();
+      return;
+    }
+    if (frame.type === 'pull') {
+      current?.resume?.();
+      return;
+    }
+    if (frame.type !== 'request' || id <= last || active.size >= 32) return wire.close();
+    last = id;
+    const transfer = { controller: new AbortController() };
+    active.set(id, transfer);
+    void forward(frame, transfer)
+      .catch(() => wire.close())
+      .finally(() => active.delete(id));
+  });
+  channel.addEventListener('close', () => {
+    for (const t of active.values()) t.controller.abort();
+  });
+
+  async function forward(req: RequestFrame, t: Transfer) {
+    const { id } = req;
+    if (!permit(req)) return wire.send({ type: 'error', id, status: 403 });
+    // A healthy SSE stream may be idle for a long time. Bound header wait and
+    // client credit instead of expiring a legitimate open subscription.
+    const stalled = new AbortController();
+    const timeout = setTimeout(() => stalled.abort(), 30000);
+    const signal = AbortSignal.any([t.controller.signal, stalled.signal]);
+    try {
+      const response = await fetch(origin + req.path, {
+        method: req.method,
+        body: req.body,
+        signal,
+        redirect: 'error',
+        headers: {
+          origin,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+      });
+      const headers = Object.fromEntries(
+        [...response.headers].filter(([key]) => key === 'content-type' || key.startsWith('x-term2-'))
+      );
+      if (headers['content-type']?.includes('text/event-stream')) clearTimeout(timeout);
+      await wire.send({ type: 'head', id, status: response.status, headers });
+      if (response.body) {
+        const decoder = new TextDecoder();
+        async function chunk(text: string) {
+          if (!text) return;
+          signal.throwIfAborted();
+          let resume!: () => void;
+          const credit = new Promise<void>((resolve) => {
+            resume = resolve;
+          });
+          t.resume = resume;
+          const waitForReader = setTimeout(() => stalled.abort(), 30000);
+          signal.addEventListener('abort', resume, { once: true });
+          try {
+            await wire.send({ type: 'chunk', id, text });
+            await credit;
+            signal.throwIfAborted();
+          } finally {
+            clearTimeout(waitForReader);
+            signal.removeEventListener('abort', resume);
+            t.resume = undefined;
+          }
+        }
+        for await (const bytes of response.body) {
+          for (let i = 0; i < bytes.length; i += 65536)
+            await chunk(decoder.decode(bytes.subarray(i, i + 65536), { stream: true }));
+        }
+        await chunk(decoder.decode());
+      }
+      if (!signal.aborted) await wire.send({ type: 'end', id });
+    } catch {
+      if (!t.controller.signal.aborted)
+        await wire.send({ type: 'error', id, status: stalled.signal.aborted ? 504 : 502 });
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+}
