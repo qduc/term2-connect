@@ -66,7 +66,11 @@ export async function platform(cfg: Config) {
       };
       if (path === '/healthz') {
         await auth.health();
-        return reply(200, { ready: true });
+        const revision = process.env.CONNECT_REVISION;
+        return reply(200, {
+          ready: true,
+          revision: /^[0-9a-f]{40}$/.test(revision ?? '') ? revision : undefined,
+        });
       }
       if (path === '/account' || path === '/account.js' || path === '/account.css') {
         res.setHeader(

@@ -29,8 +29,8 @@ keep using manual pairing below if you want separately approved devices.
 **Remove** revokes the machine at the coordinator. No public host port is needed.
 
 For cross-repo verification build the sibling Term2 with `pnpm build && pnpm prepack`,
-then run `npm run test:personal` here. The older pinned Term2 in preview CI only
-supports manual pairing; update the pin when both sides have shipped.
+then run `npm run test:personal` here. CI and the self-host image pin Term2 2.8.0.
+See [managed releases](deploy/managed.md) for the tag-based production rollout.
 
 ### Quick start: self-host without GitHub or PostgreSQL
 
