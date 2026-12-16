@@ -4,6 +4,10 @@ node_modules/
 hosts.json
 .term2-connect/
 .term2-devices/
+.term2-coordinator/
+connect.sqlite*
+coordinator.lock*
+uplink.json
 link.key
 ui.json
 .env

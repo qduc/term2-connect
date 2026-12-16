@@ -1,10 +1,10 @@
-import pg from 'pg';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 
 export const digest = (value: string) => createHash('sha256').update(value).digest('base64url');
 export const secret = () => randomBytes(32).toString('base64url');
 export async function database(url: string) {
+  const { default: pg } = await import('pg');
   const db = new pg.Pool({
     connectionString: url,
     max: 10,

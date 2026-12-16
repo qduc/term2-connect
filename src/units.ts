@@ -2,14 +2,13 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { term2Dist } from './ui.ts';
 
 // Generate only. The owner chooses when to hand their existing daemon to systemd.
 export function installUnits(target?: string) {
   if (process.platform !== 'linux') throw Error('The preview supports Linux user services only');
   const base = resolve(target ?? join(homedir(), '.config/systemd/user'));
-  const dist = resolve(
-    process.env.TERM2_DIST ?? fileURLToPath(new URL('../../term2/dist/', import.meta.url))
-  );
+  const dist = term2Dist();
   const node = process.execPath,
     cli = fileURLToPath(new URL('./cli.ts', import.meta.url));
   const web = join(dist, 'web.js'),

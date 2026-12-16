@@ -3,13 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { github, type IdentityConfig } from './github.ts';
-import { database, digest, secret } from './database.ts';
+import type { IdentityConfig } from './github.ts';
+import { managed } from './authority.ts';
+import { digest, secret } from './database.ts';
 import { keepAlive, loadUI, slot } from './rendezvous.ts';
 import { browserServer } from './shell.ts';
 
-type Config = IdentityConfig & {
-  databaseUrl: string;
+type Config = ((IdentityConfig & { databaseUrl: string }) | { origin: string; directory: string }) & {
   bundle: string;
   port: number;
   bind?: string;
@@ -21,9 +21,8 @@ export async function platform(cfg: Config) {
   const { origin } = cfg;
   const address = new URL(origin).host;
   if (cfg.stun && !/^stun:[a-zA-Z0-9.-]+:\d{1,5}$/.test(cfg.stun)) throw Error('Invalid STUN endpoint');
-  if (cfg.fixture && cfg.bind && cfg.bind !== '127.0.0.1') throw Error('Fixture must stay on loopback');
-  const db = await database(cfg.databaseUrl);
-  const auth = github(cfg, db);
+  if ('fixture' in cfg && cfg.fixture && cfg.bind && cfg.bind !== '127.0.0.1')
+    throw Error('Fixture must stay on loopback');
   const ui = loadUI(cfg.bundle);
   for (const filename of ['account.html', 'account.js', 'account.css']) {
     ui.set(filename.endsWith('html') ? '/account' : '/' + filename, {
@@ -38,14 +37,8 @@ export async function platform(cfg: Config) {
   const routes = new Map<string, ReturnType<typeof slot>>();
   const sessions = new Map<WebSocket, Admission>();
   const admissions = new WeakMap<IncomingMessage, Admission>();
-  // This version deliberately has exactly one authority for live sockets. Fail
-  // closed on loss of the dedicated lock connection instead of serving stale grants.
-  const lease = await db.connect();
-  if (!(await lease.query('SELECT pg_try_advisory_lock(9187222) AS held')).rows[0].held) {
-    lease.release();
-    await db.end();
-    throw Error('Another coordinator is active');
-  }
+  const auth =
+    'directory' in cfg ? (await import('./owner.ts')).owner(cfg.directory, origin) : await managed(cfg);
   // Bound allocations globally for the single-host beta; do not trust forwarded IPs.
   let resetAt = Date.now() + 60000,
     starts = 0,
@@ -69,7 +62,7 @@ export async function platform(cfg: Config) {
         return true;
       };
       if (path === '/healthz') {
-        await lease.query('SELECT 1');
+        await auth.health();
         return reply(200, { ready: true });
       }
       if (path === '/account' || path === '/account.js' || path === '/account.css') {
@@ -79,13 +72,26 @@ export async function platform(cfg: Config) {
         );
         return false;
       }
-      if (path === '/auth/login' && req.method === 'GET') {
+      if (path === '/auth/owner' && req.method === 'POST' && auth.login.kind === 'owner') {
+        if (req.headers.origin !== origin || req.headers['x-term2-action'] !== '1') return reply(403);
         if (!allow('login')) return reply(429);
-        await auth.login(res);
+        let code = '';
+        for await (const part of req) {
+          code += part;
+          if (code.length > 64) return reply(400);
+        }
+        const cookie = auth.login.exchange(code);
+        if (!cookie) return reply(403);
+        res.setHeader('set-cookie', cookie);
+        return reply(200);
+      }
+      if (path === '/auth/login' && req.method === 'GET' && auth.login.kind === 'github') {
+        if (!allow('login')) return reply(429);
+        await auth.login.start(res);
         return true;
       }
-      if (path === '/auth/callback' && req.method === 'GET') {
-        await auth.callback(req, res, url.searchParams);
+      if (path === '/auth/callback' && req.method === 'GET' && auth.login.kind === 'github') {
+        await auth.login.callback(req, res, url.searchParams);
         return true;
       }
       if (path.startsWith('/_next/static/')) return false;
@@ -95,12 +101,10 @@ export async function platform(cfg: Config) {
           res.writeHead(302, { location: '/account' }).end();
           return true;
         }
-        return reply(401);
+        return reply(401, { login: auth.login.kind });
       }
       if (req.method === 'GET' && path === '/me') {
-        const { rows } = await db.query('SELECT id,name FROM machines WHERE owner=$1 ORDER BY name', [
-          session.owner,
-        ]);
+        const rows = await auth.machines(session.owner);
         return reply(200, {
           owner: session.owner,
           machines: rows.map((m) => ({ ...m, online: !!routes.get(m.id)?.online() })),
@@ -115,7 +119,7 @@ export async function platform(cfg: Config) {
       if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-term2-action'] !== '1')
         return reply(403);
       if (path === '/logout') {
-        await db.query('DELETE FROM browser_sessions WHERE session_hash=$1', [session.hash]);
+        await auth.logout(session.hash);
         generation++;
         for (const [ws, a] of sessions) if (a.session === session.hash) ws.terminate();
         res.setHeader('set-cookie', auth.clear);
@@ -127,16 +131,13 @@ export async function platform(cfg: Config) {
         if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/.test(name)) return reply(400);
         const id = randomUUID(),
           token = secret();
-        const result = await db.query(
-          'INSERT INTO machines(id,owner,name,token_hash) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
-          [id, session.owner, name, digest(token)]
-        );
-        return result.rowCount ? reply(201, { id, token }) : reply(409);
+        return (await auth.add(session.owner, id, name, digest(token)))
+          ? reply(201, { id, token })
+          : reply(409);
       }
       const id = url.searchParams.get('id') ?? '';
       if (path === '/remove' && uuid.test(id)) {
-        const result = await db.query('DELETE FROM machines WHERE owner=$1 AND id=$2', [session.owner, id]);
-        if (!result.rowCount) return reply(404);
+        if (!(await auth.remove(session.owner, id))) return reply(404);
         generation++;
         routes.get(id)?.close();
         routes.delete(id);
@@ -150,8 +151,8 @@ export async function platform(cfg: Config) {
     if (req.url === '/host' && !req.headers.origin) {
       const bearer = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
       if (!bearer) return;
-      const { rows } = await db.query('SELECT id,owner FROM machines WHERE token_hash=$1', [digest(bearer)]);
-      if (rows.length && cfg.allowedIds.has(rows[0].owner)) return { machine: rows[0].id };
+      const machine = await auth.resolve(digest(bearer));
+      if (machine) return { machine };
       return;
     }
     if (req.headers.origin !== origin) return;
@@ -160,11 +161,8 @@ export async function platform(cfg: Config) {
     if (url.pathname !== '/connect/signal' || !uuid.test(machine)) return;
     const session = await auth.identify(req);
     if (!session) return;
-    const result = await db.query('SELECT 1 FROM machines WHERE id=$1 AND owner=$2', [
-      machine,
-      session.owner,
-    ]);
-    if (result.rowCount) return { machine, session: session.hash, expires: session.expires };
+    if (await auth.owns(session.owner, machine))
+      return { machine, session: session.hash, expires: session.expires };
   }
   const sockets = new WebSocketServer({
     server,
@@ -203,11 +201,7 @@ export async function platform(cfg: Config) {
     });
   });
   const gc = setInterval(() => {
-    void db
-      .query(
-        'DELETE FROM login_attempts WHERE expires_at<=now(); DELETE FROM browser_sessions WHERE expires_at<=now()'
-      )
-      .catch(() => console.error('Expiry cleanup failed'));
+    void auth.expire().catch(() => console.error('Expiry cleanup failed'));
   }, 300000);
   let closing = false;
   async function close() {
@@ -220,10 +214,9 @@ export async function platform(cfg: Config) {
     sockets.close();
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
-    lease.release(true);
-    await db.end();
+    await auth.close();
   }
-  lease.on('error', () => {
+  auth.onLost(() => {
     console.error('Lost coordinator lease');
     process.exitCode = 1;
     void close();

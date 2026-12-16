@@ -1,14 +1,16 @@
 import WebSocket from 'ws';
 
-// Outbound only. The remote end cannot select a destination on the owner's host.
-export function uplink(local: string, edge: string, token: string, online: (ready: boolean) => void) {
+export function validateLink(edge: string, token: string) {
   const loop = /^http:\/\/127\.0\.0\.1:\d+$/;
-  if (
-    !loop.test(local) ||
-    (!loop.test(edge) && (!edge.startsWith('https://') || new URL(edge).origin !== edge))
-  )
+  if (!loop.test(edge) && (!edge.startsWith('https://') || new URL(edge).origin !== edge))
     throw Error('Use an HTTPS coordinator origin or loopback lab');
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw Error('Invalid link token');
+}
+
+// Outbound only. The remote end cannot select a destination on the owner's host.
+export function uplink(local: string, edge: string, token: string, online: (ready: boolean) => void) {
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(local)) throw Error('Expected loopback host');
+  validateLink(edge, token);
   let stopped = false,
     delay = 250,
     ws: WebSocket;

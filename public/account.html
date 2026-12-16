@@ -8,8 +8,16 @@
     <header>Term2 Connect <button id="logout" hidden>Sign out</button></header>
     <h1>My machines</h1>
     <a id="login" href="/auth/login" hidden>Sign in with GitHub</a>
+    <form id="owner" hidden>
+      <label for="passcode">One-time owner code</label>
+      <div><input id="passcode" type="password" required autocomplete="off" /><button>Sign in</button></div>
+      <p>
+        Generate a code on the coordinator with <code>node src/self-host.ts owner-code</code>. It expires in
+        five minutes.
+      </p>
+    </form>
     <section id="machines"></section>
-    <form hidden>
+    <form id="register" hidden>
       <label for="name">Register a host</label>
       <div>
         <input

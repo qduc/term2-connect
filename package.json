@@ -13,6 +13,8 @@
     "export:ui": "node src/export-ui.ts",
     "edge": "node src/edge.ts",
     "cloud": "node src/cloud.ts",
+    "self-host": "node src/self-host.ts",
+    "test:self-host": "node --import ../term2/node_modules/tsx/dist/loader.mjs --test tests/self-host.flow.mts",
     "test:accounts": "bash tests/postgres.sh",
     "test:accounts:term2": "TERM2_TEST_ACCOUNTS_FULL=1 bash tests/postgres.sh",
     "test:ingress": "bash tests/ingress.sh",

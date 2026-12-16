@@ -1,8 +1,9 @@
 const output = document.querySelector('output');
-const form = document.querySelector('form');
+const form = document.querySelector('#register');
+const owner = document.querySelector('#owner');
 const logout = document.querySelector('#logout');
-async function action(path) {
-  const response = await fetch(path, { method: 'POST', headers: { 'x-term2-action': '1' } });
+async function action(path, body) {
+  const response = await fetch(path, { method: 'POST', headers: { 'x-term2-action': '1' }, body });
   if (!response.ok)
     throw Error(
       response.status === 409 ? 'That machine name is taken.' : 'Action failed. Reload and sign in again.'
@@ -12,7 +13,8 @@ async function action(path) {
 async function refresh() {
   const response = await fetch('/me');
   if (response.status === 401) {
-    document.querySelector('#login').hidden = false;
+    const { login } = await response.json();
+    document.querySelector(login === 'owner' ? '#owner' : '#login').hidden = false;
     return;
   }
   if (!response.ok) throw Error('Cannot load machines.');
@@ -47,6 +49,17 @@ async function refresh() {
     list.append(row);
   }
 }
+owner.onsubmit = async (e) => {
+  e.preventDefault();
+  const code = document.querySelector('#passcode').value.trim();
+  owner.reset();
+  try {
+    await action('/auth/owner', code);
+    location.replace('/account');
+  } catch {
+    output.value = 'Invalid or expired code. Generate a new code on your coordinator.';
+  }
+};
 form.onsubmit = async (e) => {
   e.preventDefault();
   try {

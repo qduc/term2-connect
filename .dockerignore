@@ -12,6 +12,11 @@ public/*
 !src/
 src/*
 !src/cloud.ts
+!src/authority.ts
+!src/owner.ts
+!src/self-host.ts
+!src/export-ui.ts
+!src/ui.ts
 !src/database.ts
 !src/github.ts
 !src/platform.ts

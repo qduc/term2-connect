@@ -10,10 +10,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -28,17 +28,17 @@ jobs:
       run:
         working-directory: term2-connect
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           path: term2-connect
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           repository: qduc/term2
           ref: e6796b9e424b054cdeaf027a0b1b1bbb87827f05
           path: term2
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - uses: pnpm/action-setup@v6
@@ -53,6 +53,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:control && npm run test:term2
       - run: npm run test:accounts:term2
+      - run: npm run test:self-host
       - run: npm run export:ui && test -s ui.json
       - name: Test packaged coordinator, database, backup and restore (no published ports)
         run: |
@@ -67,3 +68,17 @@ jobs:
           docker compose up --build --wait --wait-timeout 120 database edge
           archive=$(./ops.sh backup)
           ./ops.sh restore-check "$archive"
+  self-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build from a single checkout, sign in and verify persistence
+        run: |
+          set -euo pipefail
+          export COMPOSE_PROJECT_NAME="owner-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker compose down --volumes --timeout 10' EXIT
+          docker compose up --build --wait --wait-timeout 150
+          bash tests/container.sh

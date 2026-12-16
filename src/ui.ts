@@ -1,16 +1,28 @@
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { resolve, join, dirname, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+export function term2Dist() {
+  if (process.env.TERM2_DIST) return resolve(process.env.TERM2_DIST);
+  const sibling = fileURLToPath(new URL('../../term2/dist/', import.meta.url));
+  if (existsSync(join(sibling, 'web.js'))) return sibling;
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    if (!dir.startsWith('/')) continue;
+    const launcher = join(dir, 'term2-web');
+    if (!existsSync(launcher)) continue;
+    const dist = dirname(realpathSync(launcher));
+    if (existsSync(join(dist, 'web.js')) && existsSync(join(dist, 'cli.js'))) return dist;
+  }
+  throw Error('Install term2-web or set TERM2_DIST to the trusted distribution directory');
+}
 
 // Render the trusted installed UI once, without gateway keys. A registered host must
 // never get to supply scripts to the origin holding all the browser's device keys.
 export async function prepareUI() {
-  const dist = resolve(
-    process.env.TERM2_DIST ?? fileURLToPath(new URL('../../term2/dist/', import.meta.url))
-  );
+  const dist = term2Dist();
   const cwd = join(dist, 'web-client');
   const root = join(cwd, '.next', 'static');
   if (!existsSync(join(cwd, '.next', 'BUILD_ID')))
