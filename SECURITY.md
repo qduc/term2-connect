@@ -5,6 +5,12 @@ owner; the GitHub-backed coordinator is allowlisted. Keep development host liste
 private. Pairing grants control of a coding agent and its tools. If a browser is lost,
 revoke the grant on the host and follow the session recovery steps in SELF-HOST.md.
 
+Personal servers enrolled via `term2 --login-connect` trust the coordinator and
+account rather than requiring independent device pairing. Treat the short code
+as private and approve only your own computer. If access is lost, stop remote
+access with `term2 --logout-connect` on the host and remove the registration
+from the account before enrolling again.
+
 Report suspected vulnerabilities privately to the repository owner via GitHub
 private vulnerability reporting when available, or request a private contact
 channel without publishing details. Include the revision, affected boundary,

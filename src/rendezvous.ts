@@ -56,7 +56,7 @@ export async function rendezvous(bundle: string, token: string, port: number) {
   };
 }
 
-export function slot() {
+export function slot(stun?: string) {
   let host: WebSocket | undefined;
   const clients = new Map<string, WebSocket>();
   return {
@@ -65,7 +65,7 @@ export function slot() {
       host?.terminate();
       for (const c of clients.values()) c.terminate();
     },
-    attach(ws: WebSocket, isHost: boolean) {
+    attach(ws: WebSocket, isHost: boolean, accountAccess = false) {
       if (isHost) {
         if (host) return ws.close(4003);
         host = ws;
@@ -88,7 +88,7 @@ export function slot() {
             ws.terminate();
           }
         });
-        ws.send(JSON.stringify({ ready: true }));
+        ws.send(JSON.stringify({ ready: true, stun: accountAccess ? stun : undefined }));
         return;
       }
       if (!host || host.readyState !== WebSocket.OPEN || clients.size >= 16) return ws.close(4002);
@@ -100,7 +100,9 @@ export function slot() {
         clients.delete(id);
         if (link.readyState === WebSocket.OPEN) link.send(JSON.stringify({ id, closed: true }));
       });
-      let step = 0;
+      // Account hosts issue a one-attachment grant on this same authenticated
+      // socket. Legacy devices still enroll and join on separate connections.
+      let expected = accountAccess ? ['enroll'] : ['join', 'enroll'];
       ws.on('message', (data, binary) => {
         try {
           const frame = JSON.parse(data.toString());
@@ -109,10 +111,11 @@ export function slot() {
             !Buffer.isBuffer(data) ||
             data.length > 65536 ||
             link.bufferedAmount > 262144 ||
-            !(step === 0 ? ['join', 'enroll'].includes(frame.type) : step === 1 && frame.type === 'answer')
+            !expected.includes(frame.type)
           )
             throw Error();
-          step++;
+          expected =
+            frame.type === 'join' ? ['answer'] : accountAccess && frame.type === 'enroll' ? ['join'] : [];
           link.send(JSON.stringify({ id, frame }));
         } catch {
           ws.close(4003);

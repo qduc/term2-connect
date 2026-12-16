@@ -2,6 +2,9 @@ const output = document.querySelector('output');
 const form = document.querySelector('#register');
 const owner = document.querySelector('#owner');
 const logout = document.querySelector('#logout');
+const device = document.querySelector('#device');
+const trust = document.querySelector('#trust');
+let pendingCode;
 async function action(path, body) {
   const response = await fetch(path, { method: 'POST', headers: { 'x-term2-action': '1' }, body });
   if (!response.ok)
@@ -13,14 +16,18 @@ async function action(path, body) {
 async function refresh() {
   const response = await fetch('/me');
   if (response.status === 401) {
+    if (!logout.hidden) return location.replace('/account');
     const { login } = await response.json();
     document.querySelector(login === 'owner' ? '#owner' : '#login').hidden = false;
     return;
   }
   if (!response.ok) throw Error('Cannot load machines.');
   const { machines } = await response.json();
-  form.hidden = logout.hidden = false;
+  form.hidden = logout.hidden = device.hidden = false;
   const list = document.querySelector('#machines');
+  const snapshot = JSON.stringify(machines);
+  if (list.dataset.snapshot === snapshot) return;
+  list.dataset.snapshot = snapshot;
   list.replaceChildren();
   for (const m of machines) {
     const row = document.createElement('article'),
@@ -30,7 +37,9 @@ async function refresh() {
     row.append(name);
     if (m.online) {
       const open = document.createElement('a');
-      open.href = '/connect/devices.html?machine=' + encodeURIComponent(m.id);
+      open.href = m.accountAccess
+        ? '/?machine=' + encodeURIComponent(m.id) + '&account=1'
+        : '/connect/devices.html?machine=' + encodeURIComponent(m.id);
       open.textContent = 'Open';
       row.append(open);
     }
@@ -49,6 +58,38 @@ async function refresh() {
     list.append(row);
   }
 }
+device.onsubmit = async (e) => {
+  e.preventDefault();
+  trust.hidden = true;
+  pendingCode = undefined;
+  const code = document.querySelector('#device-code').value.trim().toUpperCase();
+  try {
+    const { name } = await action('/register/preview', code);
+    document.querySelector('#trust-name').textContent = 'Computer: ' + name;
+    pendingCode = code;
+    trust.hidden = false;
+  } catch (error) {
+    output.value = error.message;
+  }
+};
+document.querySelector('#cancel-trust').onclick = () => {
+  pendingCode = undefined;
+  trust.hidden = true;
+};
+document.querySelector('#confirm-trust').onclick = async () => {
+  const code = pendingCode;
+  pendingCode = undefined;
+  trust.hidden = true;
+  if (!code) return;
+  try {
+    await action('/register/approve', code);
+    device.reset();
+    output.value = 'Computer approved. Return to the computer to finish connecting.';
+    await refresh();
+  } catch (error) {
+    output.value = error.message;
+  }
+};
 owner.onsubmit = async (e) => {
   e.preventDefault();
   const code = document.querySelector('#passcode').value.trim();
@@ -82,6 +123,12 @@ logout.onclick = async () => {
     output.value = e.message;
   }
 };
+// Presence can change while the owner starts --server in another terminal.
+const refreshPresence = () => {
+  if (!document.hidden && !logout.hidden) void refresh().catch(() => {});
+};
+setInterval(refreshPresence, 5000);
+document.addEventListener('visibilitychange', refreshPresence);
 refresh().catch((e) => {
   output.value = e.message;
 });

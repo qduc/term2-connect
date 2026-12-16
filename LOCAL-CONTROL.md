@@ -113,7 +113,34 @@ outside this test. Don't port-forward these listeners.
 The two explicit entry points choose an authority; missing GitHub configuration never
 silently falls back to local login. `src/authority.ts` defines the contract and its
 GitHub/PostgreSQL implementation. `src/self-host.ts` selects `src/owner.ts` with a
-single SQLite owner. Both require a separate host-side pairing and preserve grant checks.
+single SQLite owner. Manual hosts require a separate host-side pairing. Personal
+servers explicitly opt into account-authorized attachments instead.
+
+### Personal account access
+
+The host starts `POST /register/start?name=…` without a browser Origin. A private
+poll identifier and a separate eight-character confirmation code expire in five
+minutes. The signed-in owner previews and approves the computer using same-origin
+`POST /register/preview` and `/register/approve` with the code in the body. The
+first approved `/register/poll` consumes the pending entry and creates the
+machine; only the CLI receives its credential. Pending entries are bounded and
+lost on restart. The CLI stores the registration in `connect/machine.json` under
+the Term2 config directory, never the browser session.
+
+The authenticated `/host` uplink advertises `x-term2-account-access: 1`. Only
+that active host gets `accountAccess` in `/me` and the configured STUN endpoint
+in its ready frame. The normal owner/session check still precedes signaling.
+The host creates a private, disposable registry for each connection and includes
+an enrollment code in its challenge. This is **not** an independent trust factor:
+the host trusts the coordinator's account admission. The browser enrolls an
+ephemeral key and signs join and answer on the same socket. Closing it destroys
+the grant and peer, not the agent. A reconnect starts with fresh authorization.
+Manual hosts never send that challenge field or accept this combined sequence.
+
+New Term2 builds advertise `request-v1` in their HTML. The exported shell marks
+remote mode and injects the request adapter before hydration. Only legacy builds
+without the marker need the fetch interception fallback. The host still enforces
+the limited BFF route set, including for account-authorized connections.
 
 The SQLite authority uses the Node 24 built-in driver, WAL, transactional schema versioning
 and a separate exclusive SQLite lock for one coordinator per data directory. A CLI-only

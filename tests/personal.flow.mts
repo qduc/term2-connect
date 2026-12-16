@@ -1,0 +1,94 @@
+import '../../term2/tests/helpers/isolate-test-env.ts';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { once } from 'node:events';
+import { chromium } from 'playwright';
+import { launchWebApp } from '../../term2/tests/web-client/browser/launch.ts';
+import { platform } from '../src/platform.ts';
+import { ownerCode } from '../src/owner.ts';
+
+test(
+  'personal control: enroll CLI, Open without pairing, chat, resume and revoke',
+  { timeout: 60000 },
+  async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), 't2personal-'));
+    const bundle = join(directory, 'ui.json');
+    const cli = resolve('../term2/dist/cli.js');
+    const origin = 'http://127.0.0.1:18896';
+    const run = promisify(execFile);
+    await run(process.execPath, ['src/export-ui.ts', bundle]);
+    const start = () => platform({ directory, bundle, origin, port: 18896 });
+    let edge = await start();
+    t.after(async () => {
+      await edge.close();
+      rmSync(directory, { force: true, recursive: true });
+    });
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(origin + '/account');
+    await page.getByLabel('One-time owner code').fill(ownerCode(directory));
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.locator('#device-code').waitFor();
+    let hostEnv: NodeJS.ProcessEnv;
+    const app = await launchWebApp({
+      scripts: {
+        'hello personal': [{ text: 'Personal response', hold: 'offline', afterHoldText: ' after reconnect' }],
+      },
+      async enroll(env) {
+        hostEnv = env;
+        const login = run(
+          process.execPath,
+          [cli, '--login-connect', '--origin', origin, '--name', 'laptop'],
+          { env, timeout: 15000 }
+        );
+        const [message] = await Promise.race([
+          once(login.child.stdout!, 'data'),
+          login.then(() => {
+            throw Error('No code');
+          }),
+        ]);
+        const code = message.toString().match(/enter code (\w+)/)?.[1];
+        assert.ok(code);
+        await page.locator('#device-code').fill(code);
+        await page.getByText('Preview', { exact: true }).click();
+        await page.getByText('Computer: laptop').waitFor();
+        await page.locator('#confirm-trust').click();
+        await login;
+        assert.equal(statSync(join(env.TERM2_CONFIG_DIR!, 'connect/machine.json')).mode & 0o777, 0o600);
+      },
+    });
+    t.after(() => app.close());
+    const local = await browser.newPage();
+    await local.goto(app.origin);
+    for (const name of ['Add folder', 'Open ' + app.workspaceName, 'Add ' + app.workspaceName])
+      await local.getByRole('button', { name, exact: true }).click();
+    await local.getByRole('heading', { name: 'New chat' }).waitFor();
+    assert.match(app.output(), /Remote online/);
+    await page.getByRole('link', { name: 'Open' }).click();
+    await page.getByRole('textbox', { name: 'Message' }).fill('hello personal');
+    assert.equal(await page.evaluate(() => fetch.toString().includes('[native code]')), true);
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await app.model.held('offline');
+    await edge.close();
+    await page.getByText(/Disconnected/).waitFor();
+    assert.equal((await fetch(app.origin + '/api/agent/workspaces')).status, 200);
+    app.model.release('offline');
+    edge = await start();
+    await page.getByText('Personal response after reconnect', { exact: true }).waitFor({ timeout: 20000 });
+    await page.reload();
+    await page.getByText('Personal response after reconnect', { exact: true }).waitFor();
+    assert.equal(app.model.turn('hello personal').length, 1);
+    await run(process.execPath, [cli, '--logout-connect'], { env: hostEnv! });
+    await page.getByText(/Disconnected/).waitFor();
+    assert.equal((await fetch(app.origin + '/api/agent/workspaces')).status, 200);
+    await page.goto(origin + '/account');
+    await page.getByText('laptop · Offline').waitFor();
+  }
+);

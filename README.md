@@ -5,6 +5,28 @@ WebRTC transport, host authorization and Term2 runtime. You provide the developm
 machine and its AI provider. There is no subscription check, external login or
 Term2-operated control plane required to self-host. No paid service is live yet.
 
+### Personal server (matching Term2 preview required)
+
+With this coordinator and a Term2 build that lists `--login-connect` in its help,
+configure a provider and workspace locally, then on the computer to control:
+
+```sh
+term2 --login-connect --origin https://connect.example.org --name workstation
+term2 --server
+```
+
+Substitute your trusted origin. On `/account`, sign in and enter the CLI's code
+under **Connect a computer**, check the name and confirm. Once the CLI confirms
+registration, start the server. **Open** connects a signed-in browser without
+another code. This explicitly trusts the coordinator to admit that account;
+keep using manual pairing below if you want separately approved devices.
+`term2 --logout-connect` forgets the local credential and disconnects attachments;
+**Remove** revokes the machine at the coordinator. No public host port is needed.
+
+For cross-repo verification build the sibling Term2 with `pnpm build && pnpm prepack`,
+then run `npm run test:personal` here. The older pinned Term2 in preview CI only
+supports manual pairing; update the pin when both sides have shipped.
+
 ### Quick start: self-host without GitHub or PostgreSQL
 
 From this checkout with Docker Compose v2 and BuildKit:

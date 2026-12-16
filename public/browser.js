@@ -1,8 +1,14 @@
 import { dial, enroll } from './session.js';
 
 const machine = new URLSearchParams(location.search).get('machine');
-if (machine) sessionStorage.setItem('term2-machine', machine);
+if (machine) {
+  sessionStorage.setItem('term2-machine', machine);
+  if (new URLSearchParams(location.search).get('account') === '1')
+    sessionStorage.setItem('term2-account', machine);
+  else sessionStorage.removeItem('term2-account');
+}
 const route = sessionStorage.getItem('term2-machine') ?? '';
+const account = !!route && sessionStorage.getItem('term2-account') === route;
 async function ice() {
   if (!route) return;
   const response = await fetch('/connect/ice', { signal: AbortSignal.timeout(5000) });
@@ -152,8 +158,8 @@ function show(text) {
 }
 async function connect() {
   const id = selectedDevice;
-  const d = id && (await store('get', id));
-  if (!d || (d.route ?? '') !== route) {
+  const d = account ? null : id && (await store('get', id));
+  if (!account && (!d || (d.route ?? '') !== route)) {
     location.replace('/connect');
     throw Error('Select a machine');
   }
@@ -163,18 +169,22 @@ async function connect() {
     RTCPeerConnection,
     (revoked) => {
       if (!revoked) connection = undefined;
-      if (revoked && sessionStorage.getItem('term2-device') === id) sessionStorage.removeItem('term2-device');
+      if (revoked && !account && sessionStorage.getItem('term2-device') === id)
+        sessionStorage.removeItem('term2-device');
       show(revoked ? 'Access removed' : 'Disconnected — reload to resume');
     },
     await ice()
   );
   notice?.remove();
   notice = undefined;
-  document.title = d.name + ' · Term2';
+  if (d) document.title = d.name + ' · Term2';
   return transport;
 }
 export async function remote(req) {
   if (new URL(req.url).pathname === '/api/term2/lan') return new Response(null, { status: 404 });
-  connection ??= connect();
+  connection ??= connect().catch((error) => {
+    connection = undefined;
+    throw error;
+  });
   return (await connection).request(req);
 }

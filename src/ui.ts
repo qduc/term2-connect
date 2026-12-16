@@ -59,7 +59,13 @@ export async function prepareUI() {
     if (!res.ok || !html.includes('<head>') || !html.includes('/_next/static/'))
       throw Error('Incompatible Term2 UI build');
     const assets = new Map<string, { mime: string; data: Buffer }>();
-    const shell = html.replace('<head>', '<head><script src="/connect/bootstrap.js"></script>');
+    const explicit = html.includes('name="term2-transport" content="request-v1"');
+    const shell = html
+      .replace('<html', '<html data-term2-remote=""')
+      .replace(
+        '<head>',
+        `<head><script src="/connect/bootstrap.js"${explicit ? ' data-transport="request-v1"' : ''}></script>`
+      );
     assets.set('/', { mime: 'text/html; charset=utf-8', data: Buffer.from(shell) });
     const mime: Record<string, string> = {
       js: 'text/javascript',

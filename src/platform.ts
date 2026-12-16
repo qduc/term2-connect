@@ -8,6 +8,7 @@ import { managed } from './authority.ts';
 import { digest, secret } from './database.ts';
 import { keepAlive, loadUI, slot } from './rendezvous.ts';
 import { browserServer } from './shell.ts';
+import { registration } from './registration.ts';
 
 type Config = ((IdentityConfig & { databaseUrl: string }) | { origin: string; directory: string }) & {
   bundle: string;
@@ -39,6 +40,8 @@ export async function platform(cfg: Config) {
   const admissions = new WeakMap<IncomingMessage, Admission>();
   const auth =
     'directory' in cfg ? (await import('./owner.ts')).owner(cfg.directory, origin) : await managed(cfg);
+  const registrations = registration(auth);
+  const accountHosts = new Map<string, WebSocket>();
   // Bound allocations globally for the single-host beta; do not trust forwarded IPs.
   let resetAt = Date.now() + 60000,
     starts = 0,
@@ -95,6 +98,21 @@ export async function platform(cfg: Config) {
         return true;
       }
       if (path.startsWith('/_next/static/')) return false;
+      if (path === '/register/start' && req.method === 'POST') {
+        if (req.headers.origin) return reply(403);
+        if (!allow('login')) return reply(429);
+        const name = url.searchParams.get('name') ?? '';
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/.test(name)) return reply(400);
+        const result = registrations.start(name);
+        return result ? reply(201, result) : reply(429);
+      }
+      if (path === '/register/poll' && req.method === 'POST') {
+        if (req.headers.origin) return reply(403);
+        const bearer = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
+        if (!bearer) return reply(410);
+        const result = await registrations.poll(bearer);
+        return reply(result.status, result.value);
+      }
       const session = await auth.identify(req);
       if (!session) {
         if (path === '/' || path === '/connect' || path === '/connect/devices.html') {
@@ -107,7 +125,13 @@ export async function platform(cfg: Config) {
         const rows = await auth.machines(session.owner);
         return reply(200, {
           owner: session.owner,
-          machines: rows.map((m) => ({ ...m, online: !!routes.get(m.id)?.online() })),
+          machines: rows.map((m) => ({
+            ...m,
+            online: !!routes.get(m.id)?.online(),
+            ...(routes.get(m.id)?.online() && accountHosts.get(m.id)?.readyState === 1
+              ? { accountAccess: true }
+              : {}),
+          })),
         });
       }
       if (req.method === 'GET' && path === '/connect/ice') return reply(200, { stun: cfg.stun });
@@ -125,6 +149,19 @@ export async function platform(cfg: Config) {
         res.setHeader('set-cookie', auth.clear);
         res.setHeader('clear-site-data', '"storage"');
         return reply(200);
+      }
+      if (path === '/register/approve' || path === '/register/preview') {
+        if (!allow('login')) return reply(429);
+        let code = '';
+        for await (const part of req) {
+          code += part;
+          if (code.length > 8) return reply(400);
+        }
+        if (path === '/register/preview') {
+          const result = registrations.preview(code);
+          return result ? reply(200, result) : reply(410);
+        }
+        return registrations.approve(code, session.owner) ? reply(200) : reply(410);
       }
       if (path === '/machines') {
         const name = url.searchParams.get('name') ?? '';
@@ -188,15 +225,18 @@ export async function platform(cfg: Config) {
     let route = routes.get(machine);
     if (!route && admission.session) return ws.close(4002);
     if (!route) {
-      route = slot();
+      route = slot(cfg.stun);
       routes.set(machine, route);
     }
     sessions.set(ws, admission);
     const timer = expires ? setTimeout(() => ws.terminate(), Math.max(0, expires - Date.now())) : undefined;
-    route.attach(ws, !admission.session);
+    if (!admission.session && !route.online() && req.headers['x-term2-account-access'] === '1')
+      accountHosts.set(machine, ws);
+    route.attach(ws, !admission.session, accountHosts.has(machine));
     ws.once('close', () => {
       clearTimeout(timer);
       sessions.delete(ws);
+      if (accountHosts.get(machine) === ws) accountHosts.delete(machine);
       if (routes.get(machine) === route && !route.online()) routes.delete(machine);
     });
   });

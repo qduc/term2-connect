@@ -9,6 +9,22 @@ import { WebSocket } from 'ws';
 import { platform } from '../src/platform.ts';
 import { database, digest, secret } from '../src/database.ts';
 
+async function hostReady(socket: WebSocket) {
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+  try {
+    const [data] = await Promise.race([
+      once(socket, 'message', { signal }),
+      once(socket, 'close', { signal }).then(([code]) => {
+        throw Error(`Host closed before ready (${code})`);
+      }),
+    ]);
+    assert.equal(JSON.parse(data.toString()).ready, true);
+  } finally {
+    controller.abort();
+  }
+}
+
 test(
   'GitHub login, owner-scoped routing, account exclusion, removal and logout',
   { timeout: 45000 },
@@ -124,7 +140,7 @@ test(
     const base = origin.replace('http:', 'ws:');
     const uplink = () => new WebSocket(base + '/host', { headers: { authorization: 'Bearer ' + token } });
     const host = uplink();
-    await once(host, 'message');
+    await hostReady(host);
     assert.equal((await machine(alice)).online, true);
     assert.equal((await machine(bob)).online, false);
     const client = async (page: typeof alice, id: string) => {
@@ -136,6 +152,72 @@ test(
     };
     await assert.rejects(once(await client(bob, a.id), 'open'), /403/);
     const headers = { origin, 'x-term2-action': '1' };
+    const start = async (name: string) => {
+      const response = await fetch(origin + '/register/start?name=' + name, { method: 'POST' });
+      assert.equal(response.status, 201);
+      return response.json() as Promise<{ code: string; deviceCode: string }>;
+    };
+    const poll = (deviceCode: string) =>
+      fetch(origin + '/register/poll', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + deviceCode },
+      });
+    assert.equal(
+      (await fetch(origin + '/register/start?name=x', { method: 'POST', headers: { origin } })).status,
+      403
+    );
+    const registration = await start('automatic');
+    assert.equal((await poll(registration.deviceCode)).status, 202);
+    assert.equal(
+      (await fetch(origin + '/register/preview', { method: 'POST', body: registration.code })).status,
+      401
+    );
+    await alice.reload();
+    await alice.getByLabel('Connect a computer').fill(registration.code);
+    await alice.getByRole('button', { name: 'Preview' }).click();
+    await alice.getByText('Computer: automatic').waitFor();
+    assert.equal((await poll(registration.deviceCode)).status, 202);
+    await alice.getByRole('button', { name: 'Confirm trust' }).click();
+    await alice.getByText(/Computer approved/).waitFor();
+    const approved = await poll(registration.deviceCode);
+    assert.equal(approved.status, 200);
+    const automatic = await approved.json();
+    assert.equal(automatic.name, 'automatic');
+    assert.equal((await poll(registration.deviceCode)).status, 410);
+    const autoHost = new WebSocket(base + '/host', {
+      headers: { authorization: 'Bearer ' + automatic.token, 'x-term2-account-access': '1' },
+    });
+    await hostReady(autoHost);
+    await alice.reload();
+    assert.equal(
+      await alice
+        .locator('article')
+        .filter({ hasText: 'automatic' })
+        .getByRole('link', { name: 'Open' })
+        .getAttribute('href'),
+      '/?machine=' + automatic.id + '&account=1'
+    );
+    const autoEnd = once(autoHost, 'close');
+    autoHost.close();
+    await autoEnd;
+    const normalHost = new WebSocket(base + '/host', {
+      headers: { authorization: 'Bearer ' + automatic.token },
+    });
+    await hostReady(normalHost);
+    const rows = (await (await alice.request.get(origin + '/me')).json()).machines;
+    assert.equal(rows.find((m: { id: string }) => m.id === automatic.id).accountAccess, undefined);
+    normalHost.close();
+    const conflict = await start('dev');
+    assert.equal(
+      (await alice.request.post(origin + '/register/approve', { headers, data: conflict.code })).status(),
+      200
+    );
+    assert.equal((await poll(conflict.deviceCode)).status, 409);
+    assert.equal((await poll(conflict.deviceCode)).status, 410);
+    assert.equal(
+      (await alice.request.post(origin + '/remove?id=' + automatic.id, { headers })).status(),
+      200
+    );
     assert.equal((await bob.request.post(origin + '/remove?id=' + a.id, { headers })).status(), 404);
     assert.equal((await alice.request.post(origin + '/remove?id=' + a.id)).status(), 403);
     if (full) {
@@ -183,7 +265,7 @@ test(
       }
     }
     const current = full ? uplink() : host;
-    if (full) await once(current, 'message');
+    if (full) await hostReady(current);
     const live = await client(alice, a.id);
     await once(live, 'open');
     const end = once(live, 'close');

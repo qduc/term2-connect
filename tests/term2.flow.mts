@@ -173,20 +173,22 @@ test('local control via real web UI and isolated daemon', { timeout: 80000 }, as
     assert.equal(app.model.turn('request approval').length, 2);
     assert.match(String(app.model.turn('request approval')[1].messages.at(-1)?.content), /approved-by-flow/);
     assert.deepEqual(app.model.unscripted(), []);
-    const denied = await page.evaluate(
-      async (session) =>
-        Promise.all([
-          fetch('/api/term2/settings', { method: 'PUT', body: '{}' }),
-          fetch('/api/term2/credentials/not-real', { method: 'DELETE' }),
-          fetch('/api/term2/sessions/' + session + '/config?format=agent-wire-v2', {
+    const denied = await page.evaluate(async (session) => {
+      const request = (window as Window & { __TERM2_TRANSPORT__: (r: Request) => Promise<Response> })
+        .__TERM2_TRANSPORT__;
+      return Promise.all(
+        [
+          new Request('/api/term2/settings', { method: 'PUT', body: '{}' }),
+          new Request('/api/term2/credentials/not-real', { method: 'DELETE' }),
+          new Request('/api/term2/sessions/' + session + '/config?format=agent-wire-v2', {
             method: 'POST',
             body: JSON.stringify({ approvalMode: 'unattended' }),
           }),
-          fetch('/api/agent/sessions/' + session + '/commands', { method: 'POST', body: '{}' }),
-          fetch('/api/term2/workspace/candidates/browse', { method: 'POST', body: '{}' }),
-        ]).then((responses) => responses.map((r) => r.status)),
-      sessions[0].id
-    );
+          new Request('/api/agent/sessions/' + session + '/commands', { method: 'POST', body: '{}' }),
+          new Request('/api/term2/workspace/candidates/browse', { method: 'POST', body: '{}' }),
+        ].map(request)
+      ).then((responses) => responses.map((r) => r.status));
+    }, sessions[0].id);
     assert.deepEqual(denied, [403, 403, 403, 403, 403]);
     assert.deepEqual(bypass, []);
     const [{ devices }] = await cli('devices');

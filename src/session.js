@@ -27,8 +27,10 @@ export async function enroll(signal, code, exportable = false) {
   return { ...enrolled, key: keys.privateKey };
 }
 export async function dial(d, signal, Peer, ended, stun) {
-  const { id } = d;
-  const host = await crypto.subtle.importKey('spki', decode(d.host), algorithm, false, ['verify']);
+  const account = !d;
+  const keys = account ? await crypto.subtle.generateKey(algorithm, false, ['sign', 'verify']) : null;
+  const importHost = (value) => crypto.subtle.importKey('spki', decode(value), algorithm, false, ['verify']);
+  let host = account ? null : await importHost(d.host);
   const ws = signal(),
     peer = new Peer({ iceServers: stun ? [{ urls: stun }] : [] });
   return new Promise((resolve, reject) => {
@@ -63,8 +65,22 @@ export async function dial(d, signal, Peer, ended, stun) {
     ws.onmessage = async (e) => {
       try {
         const m = JSON.parse(e.data);
-        if (m.type === 'challenge') {
+        if (m.type === 'challenge' && !nonce) {
           nonce = m.nonce;
+          if (account) {
+            if (!m.accountCode) return stop();
+            const code = m.accountCode;
+            const key = base64(await crypto.subtle.exportKey('spki', keys.publicKey));
+            const proof = await sign(keys.privateKey, 'enroll', code, key);
+            ws.send(JSON.stringify({ type: 'enroll', key, code, proof }));
+            return;
+          }
+        } else if (account && !d && nonce && m.type === 'enrolled') {
+          d = { name: m.name, id: m.id, key: keys.privateKey };
+          host = await importHost(m.host);
+        } else if (m.type !== 'offer') return stop();
+        const { id } = d;
+        if (m.type !== 'offer') {
           ws.send(
             JSON.stringify({
               type: 'join',

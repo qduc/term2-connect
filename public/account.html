@@ -17,6 +17,24 @@
       </p>
     </form>
     <section id="machines"></section>
+    <form id="device" hidden>
+      <label for="device-code">Connect a computer</label>
+      <div>
+        <input
+          id="device-code"
+          required
+          maxlength="8"
+          autocomplete="off"
+          placeholder="Enter the code"
+        /><button>Preview</button>
+      </div>
+    </form>
+    <section id="trust" hidden>
+      <p id="trust-name"></p>
+      <p>Trust THIS ACCOUNT to control this computer? No further browser pairing will be required.</p>
+      <button id="confirm-trust">Confirm trust</button>
+      <button id="cancel-trust">Cancel</button>
+    </section>
     <form id="register" hidden>
       <label for="name">Register a host</label>
       <div>
