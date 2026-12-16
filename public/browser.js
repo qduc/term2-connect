@@ -143,14 +143,41 @@ if (location.pathname === '/connect/devices.html')
 const selectedDevice = sessionStorage.getItem('term2-device');
 let connection, notice;
 let state = { name: '', status: 'connecting' };
+// The web client owns the status text and menu. Only decorate its monitor icon;
+// other shell versions keep their stock indicator if their markup differs.
+const indicator = document.createElement('style');
+indicator.textContent = `
+  @keyframes term2-link-pulse { to { opacity: .35 } }
+  html:is([data-link-state="connecting"], [data-link-state="connected"])
+    [role="status"] button:has(> svg.lucide-monitor) {
+    & > svg.lucide-monitor { display:none }
+    &::before {
+      content: "";
+      flex: none;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      margin-right: 11px;
+      background: #468ff2;
+      box-shadow: 11px 0 #f59a4a, 0 0 6px #468ff255, 11px 0 6px #f59a4a55;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html[data-link-state="connecting"] [role="status"] button:has(> svg.lucide-monitor)::before {
+      animation: term2-link-pulse .75s ease-in-out infinite alternate;
+    }
+  }
+`;
 function publish(update) {
   state = { ...state, ...update };
+  if (indicator.isConnected) document.documentElement.dataset.linkState = state.status;
   window.__TERM2_REMOTE_STATE__ = state;
   window.dispatchEvent(new Event('term2-remote-state'));
 }
 window.addEventListener('term2-remote-ready', () => {
   notice?.remove();
   notice = undefined;
+  document.head.append(indicator);
   publish({});
 });
 window.__TERM2_REMOTE_DISCONNECT__ = () => {

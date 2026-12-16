@@ -1,10 +1,18 @@
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   font:
     15px/1.5 system-ui,
     sans-serif;
-  color: #1c1d29;
-  background: #f7f7fa;
+  --ink: light-dark(#141517, #f4f5f7);
+  --paper: light-dark(#fafafa, #0b0d10);
+  --surface: light-dark(#fff, #14171b);
+  --hover: light-dark(#f1f2f4, #23272d);
+  --line: light-dark(#dedfe2, #30343b);
+  --muted: light-dark(#575d66, #adb3bd);
+  --blue: light-dark(#1866cb, #85beff);
+  --amber: light-dark(#cd6214, #ffb26e);
+  color: var(--ink);
+  background: var(--paper);
 }
 * {
   box-sizing: border-box;
@@ -23,46 +31,44 @@ header {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  border-bottom: 1px solid #e6e6ed;
+  border-bottom: 1px solid var(--line);
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.065em;
   white-space: nowrap;
 }
 .brand-mark {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  color: white;
-  background: #4f46e5;
-  font: 700 15px monospace;
+  width: 22px;
+  height: 19px;
+  margin: 0 12px 0 4px;
+  transform: skew(-22deg);
+  background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 8px);
+}
+.brand span:last-child {
+  color: var(--muted);
+  font-weight: 450;
+  letter-spacing: -0.045em;
+  margin-left: 6px;
 }
 .account {
   display: flex;
   align-items: center;
   gap: 12px;
-  color: #686a79;
+  color: var(--muted);
   font-size: 13px;
 }
 .intro {
   margin: 68px 0 30px;
 }
-.eyebrow {
-  color: #6660c7;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
+
 h1 {
   font-size: clamp(28px, 5vw, 36px);
   line-height: 1.15;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.055em;
   margin: 10px 0;
 }
 h2 {
@@ -71,7 +77,7 @@ h2 {
   margin: 8px 0;
 }
 p {
-  color: #6b6d7b;
+  color: var(--muted);
 }
 .intro p:last-child {
   margin: 0;
@@ -88,46 +94,54 @@ a {
 button,
 #login,
 article a {
-  border: 1px solid #dedee7;
-  border-radius: 7px;
-  padding: 9px 14px;
-  background: white;
-  color: #343544;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   text-decoration: none;
+  min-height: 42px;
+  padding: 9px 17px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  color: var(--ink);
   font-weight: 600;
+  letter-spacing: -0.015em;
+}
+#login {
+  padding: 12px 20px;
 }
 button:hover,
-article a:hover {
-  background: #f3f3f8;
+.machine-menu summary:hover {
+  background: var(--hover);
 }
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-summary:focus-visible {
-  outline: 2px solid #655df0;
+:focus-visible {
+  outline: 2px solid var(--blue);
   outline-offset: 3px;
 }
 #login,
 form button,
-#confirm-trust {
-  display: inline-block;
-  background: #4f46e5;
-  border-color: #4f46e5;
-  color: white;
+#confirm-trust,
+article a {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
 }
 #login:hover,
 form button:hover,
-#confirm-trust:hover {
-  background: #4338ca;
+#confirm-trust:hover,
+article a:hover {
+  opacity: 0.84;
 }
+
 #logout {
   padding: 6px 10px;
   font-size: 13px;
 }
 #setup,
 #trust {
-  background: white;
-  border: 1px solid #e6e6ed;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 12px;
   padding: 24px;
 }
@@ -140,8 +154,8 @@ form button:hover,
   align-items: center;
   gap: 12px;
   justify-content: space-between;
-  background: #f5f5f9;
-  border: 1px solid #ebebf1;
+  background: var(--paper);
+  border: 1px solid var(--line);
   padding: 10px 10px 10px 14px;
   border-radius: 8px;
 }
@@ -157,8 +171,8 @@ article {
   align-items: center;
   gap: 12px;
   padding: 16px;
-  background: white;
-  border: 1px solid #e6e6ed;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 10px;
   margin-bottom: 10px;
 }
@@ -170,7 +184,7 @@ article {
   overflow-wrap: anywhere;
 }
 .status {
-  color: #777987;
+  color: var(--muted);
   font-size: 13px;
 }
 .status::before {
@@ -179,12 +193,19 @@ article {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #b2b3be;
-  margin-right: 7px;
+  background: currentColor;
+  margin-right: 18px;
   vertical-align: 1px;
+  box-shadow: 11px 0 currentColor;
+  opacity: 0.45;
 }
 .status.online::before {
-  background: #22a46d;
+  opacity: 1;
+  background: var(--blue);
+  box-shadow:
+    11px 0 var(--amber),
+    0 0 7px color-mix(in srgb, var(--blue) 35%, transparent),
+    11px 0 7px color-mix(in srgb, var(--amber) 35%, transparent);
 }
 article a {
   font-size: 13px;
@@ -195,8 +216,8 @@ article a {
 .machine-menu summary {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 42px;
+  height: 42px;
   border-radius: 6px;
   cursor: pointer;
   font-size: 22px;
@@ -206,16 +227,14 @@ article a {
 .machine-menu summary::-webkit-details-marker {
   display: none;
 }
-.machine-menu summary:hover {
-  background: #f3f3f8;
-}
+
 .machine-menu button {
   position: absolute;
   right: 0;
-  top: 38px;
+  top: 44px;
   z-index: 1;
   box-shadow: 0 5px 18px #2020401c;
-  color: #b43542;
+  color: light-dark(#b43542, #ff969a);
 }
 form,
 #legacy,
@@ -236,10 +255,10 @@ form div {
 input {
   flex: 1;
   min-width: 0;
-  border: 1px solid #dadae4;
+  border: 1px solid var(--line);
   border-radius: 7px;
   padding: 9px 12px;
-  background: white;
+  background: var(--surface);
   color: inherit;
 }
 form p {
@@ -249,13 +268,13 @@ form p {
   margin-top: 20px;
 }
 #trust p:first-child {
-  color: #1c1d29;
+  color: var(--ink);
   font-weight: 700;
 }
 #legacy {
-  border-top: 1px solid #e6e6ed;
+  border-top: 1px solid var(--line);
   padding-top: 20px;
-  color: #777987;
+  color: var(--muted);
   font-size: 13px;
 }
 summary {
@@ -265,7 +284,7 @@ output:empty {
   display: none;
 }
 output {
-  color: #4f46a8;
+  color: var(--ink);
 }
 [hidden] {
   display: none !important;
@@ -276,14 +295,16 @@ output {
   }
   header {
     min-height: 70px;
-    align-items: flex-start;
+    flex-wrap: wrap;
     padding: 18px 0;
   }
   .account {
-    align-items: flex-end;
-    flex-direction: column;
-    gap: 5px;
-    text-align: right;
+    width: 100%;
+    justify-content: space-between;
+    overflow-wrap: anywhere;
+  }
+  .account:has(#logout[hidden]) {
+    display: none;
   }
   .intro {
     margin-top: 48px;

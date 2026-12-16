@@ -78,6 +78,8 @@ for (const revoke of ['account', 'local'])
       assert.match(app.output(), /Remote online/);
       await page.getByRole('link', { name: 'Open' }).click();
       const computer = page.getByRole('button', { name: 'laptop · Connected' });
+      await computer.waitFor();
+      assert.equal(await computer.evaluate((el) => getComputedStyle(el, '::before').width), '7px');
       await computer.click();
       await page.getByRole('menuitem', { name: 'Switch computers' }).click();
       await page.getByRole('link', { name: 'Open' }).click();
@@ -88,6 +90,7 @@ for (const revoke of ['account', 'local'])
       await app.model.held('offline');
       await edge.close();
       await page.getByText(/Disconnected/).waitFor();
+      assert.equal(await page.locator('html').getAttribute('data-link-state'), 'disconnected');
       assert.equal((await fetch(app.origin + '/api/agent/workspaces')).status, 200);
       app.model.release('offline');
       edge = await start();

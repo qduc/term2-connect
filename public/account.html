@@ -2,21 +2,26 @@
 <html lang="en">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>My machines · Term2 Connect</title>
+  <title>term2 Connect</title>
   <link rel="stylesheet" href="/account.css" />
   <main>
     <header>
-      <span class="brand"><span class="brand-mark" aria-hidden="true">›_</span> Term2 Connect</span>
+      <span class="brand"><span class="brand-mark" aria-hidden="true"></span>term2 <span>Connect</span></span>
       <div class="account">
         <span id="identity" hidden></span><button id="logout" hidden>Sign out</button>
       </div>
     </header>
     <div class="intro">
-      <p class="eyebrow">YOUR REMOTE WORKSPACE</p>
       <h1>Connect to your computer</h1>
-      <p id="intro-copy">Access your Term2 sessions from wherever you are.</p>
+      <p id="intro-copy">Open your sessions, review commands, and send follow-ups.</p>
     </div>
-    <a id="login" href="/auth/login" hidden>Sign in with GitHub</a>
+    <a id="login" href="/auth/login" hidden
+      ><svg width="19" height="19" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <path
+          d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38l-.01-1.49c-2.23.49-2.69-.95-2.69-.95-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.22.83 1.22.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82A7.7 7.7 0 0 1 8 3.85c.68 0 1.36.09 2.01.27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.08-1.88 3.75-3.66 3.95.29.25.54.74.54 1.5l-.01 2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"
+        /></svg
+      >Sign in with GitHub</a
+    >
     <form id="owner" hidden>
       <label for="passcode">One-time owner code</label>
       <div><input id="passcode" type="password" required autocomplete="off" /><button>Sign in</button></div>
@@ -27,7 +32,6 @@
     </form>
     <section id="machines"></section>
     <section id="setup" hidden>
-      <p class="eyebrow">GET STARTED</p>
       <h2>Connect your first computer</h2>
       <p>On the computer where you run Term2, run this command and choose remote access.</p>
       <div class="command"><code id="command">term2 --server</code><button id="copy">Copy</button></div>

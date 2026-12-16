@@ -42,7 +42,9 @@ async function refresh() {
   if (!response.ok) throw Error('Cannot load machines.');
   const { machines, owner: identity } = await response.json();
   document.querySelector('h1').textContent = 'My machines';
-  document.querySelector('#intro-copy').textContent = 'Choose a computer to open your Term2 sessions.';
+  document.querySelector('#intro-copy').textContent = machines.length
+    ? 'Choose a computer to open your sessions.'
+    : 'Set up remote access on the computer you want to use.';
   const identityLabel = document.querySelector('#identity');
   identityLabel.textContent =
     identity === 'owner' ? 'Signed in as owner' : `Signed in · GitHub ID ${identity}`;

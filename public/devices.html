@@ -1,11 +1,26 @@
 <!doctype html>
 <html lang="en">
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Machines · Term2 Connect</title>
+  <title>Machines · term2 Connect</title>
   <style>
     :root {
       color-scheme: light dark;
       font: 15px/1.5 system-ui;
+    }
+    main > small:first-child {
+      font-weight: 650;
+      letter-spacing: -0.03em;
+      font-size: 16px;
+      opacity: 1;
+    }
+    main > small:first-child::before {
+      content: '';
+      display: inline-block;
+      width: 19px;
+      height: 15px;
+      margin: 0 9px 0 3px;
+      transform: skew(-22deg);
+      background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7.5px);
     }
     main {
       max-width: 28rem;
@@ -39,8 +54,8 @@
       margin: 0.5rem 0;
     }
     form button {
-      background: #4f46e5;
-      color: white;
+      background: light-dark(#141517, #f4f5f7);
+      color: light-dark(white, #0b0d10);
     }
     section button {
       display: block;
@@ -71,7 +86,7 @@
     }
   </style>
   <main>
-    <small>Term2 Connect · Local preview</small>
+    <small>term2 Connect · Device pairing</small>
     <h1>Machines</h1>
     <section aria-label="Paired machines"></section>
     <label for="code">Pair a trusted machine</label>
