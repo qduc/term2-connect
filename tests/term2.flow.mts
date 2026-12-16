@@ -124,9 +124,9 @@ test('local control via real web UI and isolated daemon', { timeout: 80000 }, as
     await page.click('button:has-text("Pair")');
     await page.waitForURL(clientURL + '/');
     await page
-      .getByRole('button', { name: nat ? 'In ' + app.workspaceName : app.workspaceName, exact: true })
+      .getByRole('button', { name: 'In ' + app.workspaceName, exact: true })
       .first()
-      .waitFor();
+      .waitFor({ timeout: 20000 });
     const replay = await remote.newPage();
     await replay.goto(grant.url);
     await replay.fill('#code', grant.code);
