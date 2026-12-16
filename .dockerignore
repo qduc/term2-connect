@@ -20,6 +20,7 @@ src/*
 !src/database.ts
 !src/github.ts
 !src/platform.ts
+!src/registration.ts
 !src/rendezvous.ts
 !src/shell.ts
 !src/channel.js
