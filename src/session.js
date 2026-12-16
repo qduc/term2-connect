@@ -109,7 +109,9 @@ export async function dial(d, signal, Peer, ended, stun) {
         );
         await peer.setRemoteDescription({ type: 'offer', sdp: m.sdp });
         await peer.setLocalDescription(await peer.createAnswer());
-        await gathered;
+        // Send the candidates we have even if another interface has stalled.
+        const grace = AbortSignal.timeout(3000);
+        await Promise.race([gathered, new Promise((resolve) => grace.addEventListener('abort', resolve))]);
         const sdp = peer.localDescription.sdp;
         ws.send(
           JSON.stringify({

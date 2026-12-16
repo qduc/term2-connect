@@ -36,7 +36,10 @@ process.once('message', async ({ directory, name, id, nonce, proof }: Record<str
         })
     );
     await pc.setLocalDescription(await pc.createOffer());
-    await gathered;
+    // Unreachable interfaces can keep gathering long after other interfaces
+    // returned usable candidates. Leave time for the answer and ICE checks.
+    const grace = AbortSignal.timeout(3000);
+    await Promise.race([gathered, new Promise((resolve) => grace.addEventListener('abort', resolve))]);
     const offer = pc.localDescription!.sdp;
     const signature = signed(host.secret, 'offer', name, id, nonce, offer);
     phase = 'offered';

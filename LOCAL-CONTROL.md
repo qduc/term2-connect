@@ -137,6 +137,13 @@ ephemeral key and signs join and answer on the same socket. Closing it destroys
 the grant and peer, not the agent. A reconnect starts with fresh authorization.
 Manual hosts never send that challenge field or accept this combined sequence.
 
+Both peers send their current description after ICE gathering completes or three
+seconds, whichever comes first. With STUN enabled, some interfaces returned
+usable candidates immediately while another held the completion event past the
+browser's connection deadline. In this non-trickle protocol, waiting indefinitely
+can prevent the other peer from ever seeing an offer. A reachable STUN service
+does not guarantee a direct connection across all networks.
+
 New Term2 builds advertise `request-v1` in their HTML. The exported shell marks
 remote mode and injects the request adapter before hydration. Only legacy builds
 without the marker need the fetch interception fallback. The host still enforces

@@ -120,7 +120,8 @@ for (const answer of ['', 'yes']) {
       await until(() => output.includes('Remote online'));
       assert.ok(existsSync(machineFile));
       await page.getByRole('link', { name: 'Open' }).click();
-      await until(() => page.url().includes('account=1') || page.url() === origin + '/');
+      // The URL changes before the external bootstrap finishes on a network origin.
+      await page.waitForFunction(() => typeof window.__TERM2_TRANSPORT__ === 'function');
       const status = await page.evaluate(async () => {
         const send = (window as Window & { __TERM2_TRANSPORT__: (r: Request) => Promise<Response> })
           .__TERM2_TRANSPORT__;
