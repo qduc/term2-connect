@@ -2,8 +2,12 @@ import WebSocket from 'ws';
 
 // Outbound only. The remote end cannot select a destination on the owner's host.
 export function uplink(local: string, edge: string, token: string, online: (ready: boolean) => void) {
-  for (const url of [local, edge])
-    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) throw Error('Loopback origins only');
+  const loop = /^http:\/\/127\.0\.0\.1:\d+$/;
+  if (
+    !loop.test(local) ||
+    (!loop.test(edge) && (!edge.startsWith('https://') || new URL(edge).origin !== edge))
+  )
+    throw Error('Use an HTTPS coordinator origin or loopback lab');
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw Error('Invalid link token');
   let stopped = false,
     delay = 250,
@@ -11,7 +15,7 @@ export function uplink(local: string, edge: string, token: string, online: (read
   let retry: NodeJS.Timeout | undefined;
   function open() {
     const peers = new Map<string, WebSocket>();
-    const socket = new WebSocket(edge.replace('http:', 'ws:') + '/host', {
+    const socket = new WebSocket(edge.replace(/^http/, 'ws') + '/host', {
       headers: { Authorization: 'Bearer ' + token },
       maxPayload: 98304,
       handshakeTimeout: 5000,

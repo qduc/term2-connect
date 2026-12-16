@@ -1,0 +1,206 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+import { WebSocket } from 'ws';
+import { platform } from '../src/platform.ts';
+import { database, digest, secret } from '../src/database.ts';
+
+test(
+  'GitHub login, owner-scoped routing, account exclusion, removal and logout',
+  { timeout: 45000 },
+  async (t) => {
+    const directory = process.env.PGHOST!;
+    assert.match(directory, /^\/tmp\/t2pg\.[\w]+$/);
+    const databaseUrl = `postgresql://postgres@localhost/postgres?host=${encodeURIComponent(directory)}`;
+    const bundle = join(directory, 'ui.json');
+    const full = process.env.TERM2_TEST_ACCOUNTS_FULL === '1';
+    if (full) {
+      await import('../../term2/tests/helpers/isolate-test-env.ts');
+      const { prepareUI } = await import('../src/ui.ts');
+      writeFileSync(
+        bundle,
+        JSON.stringify(
+          Array.from(await prepareUI(), ([path, item]) => [path, item.mime, item.data.toString('base64')])
+        )
+      );
+    } else writeFileSync(bundle, '[]');
+    const codes = new Map<string, { challenge: string; user: number }>();
+    let user = 100;
+    const provider = createServer(async (req, res) => {
+      const url = new URL(req.url!, 'http://127.0.0.1');
+      if (url.pathname === '/login/oauth/authorize') {
+        const p = url.searchParams;
+        const dest = new URL(p.get('redirect_uri')!);
+        const code = secret();
+        codes.set(code, { challenge: p.get('code_challenge')!, user });
+        dest.searchParams.set('code', code);
+        dest.searchParams.set('state', p.get('state')!);
+        res.writeHead(302, { location: dest.href }).end();
+        return;
+      }
+      if (url.pathname === '/login/oauth/access_token') {
+        let body = '';
+        for await (const part of req) body += part;
+        const p = new URLSearchParams(body);
+        const code = p.get('code')!;
+        const row = codes.get(code);
+        codes.delete(code);
+        if (!row || p.get('client_secret') !== 'fixture' || row.challenge !== digest(p.get('code_verifier')!))
+          return res.writeHead(400).end();
+        return res.end(JSON.stringify({ access_token: String(row.user) }));
+      }
+      if (url.pathname === '/user')
+        return res.end(JSON.stringify({ id: Number(req.headers.authorization?.slice(7)) }));
+      res.writeHead(404).end();
+    });
+    provider.listen(0, '127.0.0.1');
+    await once(provider, 'listening');
+    const fixture = `http://127.0.0.1:${(provider.address() as { port: number }).port}`;
+    const port = Number(process.env.ACCOUNT_TEST_PORT ?? 18790);
+    const origin = `http://127.0.0.1:${port}`;
+    const config = {
+      databaseUrl,
+      bundle,
+      port,
+      origin,
+      fixture,
+      clientId: 'test',
+      clientSecret: 'fixture',
+      allowedIds: new Set(['100', '200']),
+    };
+    let edge = await platform(config);
+    const browser = await chromium.launch();
+    t.after(async () => {
+      await browser.close();
+      await edge.close();
+      provider.closeAllConnections();
+      provider.close();
+    });
+    await assert.rejects(platform(config), /Another coordinator is active/);
+    const login = async (id: number) => {
+      user = id;
+      const page = await browser.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(origin + '/account');
+      await page.getByText('Sign in with GitHub').click();
+      if (id === 300) {
+        await page.getByText(/Sign in failed/).waitFor();
+        return page;
+      }
+      await page.getByLabel('Register a host').fill('dev');
+      await page.getByRole('button', { name: 'Add', exact: true }).click();
+      await page.getByText(/Save this token/).waitFor();
+      return page;
+    };
+    assert.equal((await fetch(origin + '/auth/callback?state=bad&code=bad')).status, 403);
+    const denied = await login(300);
+    assert.equal((await denied.request.get(origin + '/me')).status(), 401);
+    const alice = await login(100),
+      bob = await login(200);
+    const machine = async (page: typeof alice) =>
+      (await (await page.request.get(origin + '/me')).json()).machines[0];
+    const a = await machine(alice),
+      b = await machine(bob);
+    assert.notEqual(a.id, b.id);
+    assert.equal(a.name, b.name);
+    const token = (await alice.locator('output').innerText()).split(' ').at(-1)!;
+    const db = await database(databaseUrl);
+    try {
+      assert.equal(
+        (await db.query('SELECT token_hash FROM machines WHERE id=$1', [a.id])).rows[0].token_hash,
+        digest(token)
+      );
+      assert.equal((await db.query('SELECT count(*) FROM login_attempts')).rows[0].count, '0');
+    } finally {
+      await db.end();
+    }
+    await edge.close();
+    edge = await platform(config);
+    assert.equal((await machine(alice)).id, a.id);
+    const base = origin.replace('http:', 'ws:');
+    const uplink = () => new WebSocket(base + '/host', { headers: { authorization: 'Bearer ' + token } });
+    const host = uplink();
+    await once(host, 'message');
+    assert.equal((await machine(alice)).online, true);
+    assert.equal((await machine(bob)).online, false);
+    const client = async (page: typeof alice, id: string) => {
+      const cookies = await page.context().cookies(origin);
+      return new WebSocket(base + '/connect/signal?machine=' + id, {
+        origin,
+        headers: { cookie: cookies.map((c) => c.name + '=' + c.value).join('; ') },
+      });
+    };
+    await assert.rejects(once(await client(bob, a.id), 'open'), /403/);
+    const headers = { origin, 'x-term2-action': '1' };
+    assert.equal((await bob.request.post(origin + '/remove?id=' + a.id, { headers })).status(), 404);
+    assert.equal((await alice.request.post(origin + '/remove?id=' + a.id)).status(), 403);
+    if (full) {
+      const { launchWebApp } = await import('../../term2/tests/web-client/browser/launch.ts');
+      const { local } = await import('../src/local.ts');
+      const { uplink } = await import('../src/uplink.ts');
+      const app = await launchWebApp({ scripts: { 'test account': [{ text: 'Authenticated end to end' }] } });
+      const hostService = await local(join(directory, 'machine'), 0);
+      const offline = once(host, 'close');
+      host.close();
+      await offline;
+      let disconnect = () => {};
+      try {
+        hostService.registry.add('dev', app.origin);
+        const { code } = hostService.registry.pair('dev');
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(Error('Host not connected')), 5000);
+          disconnect = uplink(hostService.url, origin, token, (online) => {
+            if (online) {
+              clearTimeout(timer);
+              resolve();
+            }
+          });
+        });
+        const owner = await browser.newPage();
+        owner.setDefaultTimeout(6000);
+        await owner.goto(app.origin);
+        for (const name of ['Add folder', 'Open ' + app.workspaceName, 'Add ' + app.workspaceName])
+          await owner.getByRole('button', { name, exact: true }).click();
+        await owner.getByRole('heading', { name: 'New chat' }).waitFor();
+        await owner.close();
+        await alice.reload();
+        await alice.getByRole('link', { name: 'Open' }).click();
+        await alice.fill('#code', code);
+        await alice.getByRole('button', { name: 'Pair' }).click();
+        await alice.getByRole('textbox', { name: 'Message' }).fill('test account');
+        await alice.getByRole('button', { name: 'Send message' }).click();
+        await alice.getByText('Authenticated end to end', { exact: true }).waitFor();
+        assert.equal(app.model.turn('test account').length, 1);
+        await alice.goto(origin + '/account');
+      } finally {
+        disconnect();
+        await hostService.close();
+        await app.close();
+      }
+    }
+    const current = full ? uplink() : host;
+    if (full) await once(current, 'message');
+    const live = await client(alice, a.id);
+    await once(live, 'open');
+    const end = once(live, 'close');
+    await alice.getByText('Sign out').click();
+    await end;
+    assert.equal((await alice.request.get(origin + '/me')).status(), 401);
+    await alice.getByText('Sign in with GitHub').waitFor();
+    user = 100;
+    await alice.getByText('Sign in with GitHub').click();
+    const lost = once(current, 'close');
+    alice.on('dialog', (d) => d.accept());
+    await alice.getByText('Remove').click();
+    await lost;
+    await assert.rejects(once(uplink(), 'open'), /403/);
+    assert.equal((await machine(bob)).id, b.id);
+    for (let i = 0; i < 60; i++)
+      await fetch(origin + '/auth/login', { redirect: 'manual' }).then((r) => r.body?.cancel());
+    assert.equal((await fetch(origin + '/auth/login', { redirect: 'manual' })).status, 429);
+  }
+);

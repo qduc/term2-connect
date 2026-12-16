@@ -62,7 +62,7 @@ export async function local(directory: string, port: number) {
             throw Error();
           const child = fork(new URL('./connector.ts', import.meta.url), [], {
             execArgv: [],
-            env: { PATH: process.env.PATH },
+            env: { PATH: process.env.PATH, STUN_URL: process.env.STUN_URL },
             stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
           });
           phase = 'joining';

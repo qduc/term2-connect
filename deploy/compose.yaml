@@ -1,0 +1,72 @@
+name: term2-connect
+services:
+  database:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: connect
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin_password
+    secrets: [admin_password, db_password]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/01-connect.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U postgres -d connect']
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    networks: [storage]
+  edge:
+    build: ..
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    depends_on:
+      database: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql://connect_app@database:5432/connect
+      DATABASE_PASSWORD_FILE: /run/secrets/db_password
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?GitHub OAuth client ID required}
+      GITHUB_SECRET_FILE: /run/secrets/oauth_secret
+      GITHUB_IDS: ${GITHUB_IDS:?Allowed numeric GitHub IDs required}
+      CONNECT_ORIGIN: https://${CONNECT_DOMAIN:?Domain required}
+      STUN_URL: ${STUN_URL:-}
+    secrets: [db_password, oauth_secret]
+    healthcheck:
+      test: ['CMD','node','-e',"require('http').get({host:'127.0.0.1',port:8790,path:'/healthz',headers:{host:new URL(process.env.CONNECT_ORIGIN).host}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+    networks: [storage, web]
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      CONNECT_DOMAIN: ${CONNECT_DOMAIN:?Domain required}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME contact required}
+    ports: ['80:80','443:443']
+    depends_on:
+      edge: {condition: service_healthy}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    networks: [web]
+  stun:
+    image: coturn/coturn:4.6.3
+    profiles: [stun]
+    restart: unless-stopped
+    command: ['-n','--stun-only','--no-cli','--no-tls','--no-dtls','--no-tcp','--no-software-attribute','--log-file=stdout']
+    ports: ['3478:3478/udp']
+    networks: [web]
+networks:
+  storage: {internal: true}
+  web: {}
+volumes:
+  pgdata: {}
+  certificates: {}
+secrets:
+  admin_password: {file: ./secrets/admin_password}
+  db_password: {file: ./secrets/db_password}
+  oauth_secret: {file: ./secrets/oauth_secret}

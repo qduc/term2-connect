@@ -5,7 +5,9 @@ import { Registry, signed, valid } from './access.ts';
 
 // Only this child loads the native binding. The coordinator owns its IPC lifetime;
 // closing either signaling endpoint tears down this attachment, never the daemon.
-const pc = new rtc.RTCPeerConnection({ iceServers: [] });
+const stun = process.env.STUN_URL;
+if (stun && !/^stun:[a-zA-Z0-9.-]+:\d{1,5}$/.test(stun)) throw Error('Invalid STUN endpoint');
+const pc = new rtc.RTCPeerConnection({ iceServers: stun ? [{ urls: stun }] : [] });
 const channel = pc.createDataChannel(LABEL, { ordered: true });
 const deadline = setTimeout(stop, 30000);
 let phase = 'start';

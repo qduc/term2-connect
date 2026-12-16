@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>My machines · Term2 Connect</title>
+  <link rel="stylesheet" href="/account.css" />
+  <main>
+    <header>Term2 Connect <button id="logout" hidden>Sign out</button></header>
+    <h1>My machines</h1>
+    <a id="login" href="/auth/login" hidden>Sign in with GitHub</a>
+    <section id="machines"></section>
+    <form hidden>
+      <label for="name">Register a host</label>
+      <div>
+        <input
+          id="name"
+          name="name"
+          placeholder="dev-vps"
+          required
+          maxlength="48"
+          pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]*"
+        /><button>Add</button>
+      </div>
+    </form>
+    <output aria-live="polite"></output>
+  </main>
+  <script type="module" src="/account.js"></script>
+</html>

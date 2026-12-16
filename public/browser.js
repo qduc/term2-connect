@@ -1,6 +1,23 @@
 import { dial, enroll } from './session.js';
 
-const signal = () => new WebSocket(`ws://${location.host}/connect/signal`);
+const machine = new URLSearchParams(location.search).get('machine');
+if (machine) sessionStorage.setItem('term2-machine', machine);
+const route = sessionStorage.getItem('term2-machine') ?? '';
+async function ice() {
+  if (!route) return;
+  const response = await fetch('/connect/ice', { signal: AbortSignal.timeout(5000) });
+  if (response.status === 401) {
+    location.assign('/account');
+    throw Error('Sign in again');
+  }
+  if (response.ok) return (await response.json()).stun;
+}
+const signal = () => {
+  const endpoint = new URL('/connect/signal', location.href);
+  endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  if (route) endpoint.searchParams.set('machine', route);
+  return new WebSocket(endpoint);
+};
 const devices = new Promise((resolve, reject) => {
   const open = indexedDB.open('term2-devices', 1);
   open.onupgradeneeded = () => open.result.createObjectStore('devices', { keyPath: 'id' });
@@ -33,7 +50,7 @@ async function inspect(d, detail) {
   let connection;
   detail.textContent = 'Connecting…';
   try {
-    connection = await dial(d, signal, RTCPeerConnection, () => {});
+    connection = await dial(d, signal, RTCPeerConnection, () => {}, await ice());
     const res = await connection.request(
       new Request(new URL('/api/agent/sessions?limit=20', location.origin), {
         signal: AbortSignal.timeout(10000),
@@ -64,6 +81,7 @@ async function inspect(d, detail) {
 async function render() {
   const list = document.querySelector('section');
   for (const d of await store('getAll')) {
+    if ((d.route ?? '') !== route) continue;
     const row = document.createElement('article'),
       detail = document.createElement('div');
     row.append(
@@ -96,6 +114,7 @@ async function render() {
     try {
       output.value = 'Pairing…';
       const device = await enroll(signal, code);
+      device.route = route;
       await store('put', device);
       select(device);
     } catch {
@@ -125,15 +144,21 @@ function show(text) {
 async function connect() {
   const id = selectedDevice;
   const d = id && (await store('get', id));
-  if (!d) {
+  if (!d || (d.route ?? '') !== route) {
     location.replace('/connect');
     throw Error('Select a machine');
   }
-  const transport = await dial(d, signal, RTCPeerConnection, (revoked) => {
-    if (!revoked) connection = undefined;
-    if (revoked && sessionStorage.getItem('term2-device') === id) sessionStorage.removeItem('term2-device');
-    show(revoked ? 'Access removed' : 'Disconnected — reload to resume');
-  });
+  const transport = await dial(
+    d,
+    signal,
+    RTCPeerConnection,
+    (revoked) => {
+      if (!revoked) connection = undefined;
+      if (revoked && sessionStorage.getItem('term2-device') === id) sessionStorage.removeItem('term2-device');
+      show(revoked ? 'Access removed' : 'Disconnected — reload to resume');
+    },
+    await ice()
+  );
   notice?.remove();
   notice = undefined;
   document.title = d.name + ' · Term2';

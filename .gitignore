@@ -6,3 +6,6 @@ hosts.json
 .term2-devices/
 link.key
 ui.json
+.env
+deploy/secrets/
+deploy/backups/
