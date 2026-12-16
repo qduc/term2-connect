@@ -32,8 +32,25 @@ router commands outside the namespace wrapper.
 
 This models a browser behind a router and a reachable VPS. It does not test a real carrier,
 VPS firewall, dual NAT, STUN infrastructure, Safari, network handoff or long-lived sessions.
-The next external check is to compare phone Wi-Fi and cellular against an authorized VPS,
-recording the selected candidate types, transport, result and time, not raw SDP or keys.
+External validation is deferred. Neither suite needs public infrastructure.
+
+## Shared byte transport
+
+`src/channel.js` runs unchanged in Node and Chromium. `byteChannel(channel, receive)` owns
+one reliable ordered `term2-bytes-v1` DataChannel. Call `send(bytes)` after open, keep the
+input unchanged until it settles, and await it before sending again. Directions are independent.
+An ACK confirms byte receipt, not command execution. `receive` gets one reassembled message
+synchronously; consumers must separately bound any application work they enqueue.
+
+One message per direction, 1 byte to 16 MiB. Frames carry a 12-byte ID/offset/total header
+and up to 16 KiB of payload. The sender has at most eight unacknowledged chunks (128 KiB
+payload), not counting the source message. Each ACK is an 8-byte ID/next-offset pair.
+Transfers time out after 15 seconds without progress. Invalid framing, peer loss or `close()`
+ends the channel and rejects pending sends. There is no automatic command retry.
+
+The default page echoes a UUID. `/#large` adds Unicode test data for a 10,485,797-byte
+round trip, compared byte for byte in both browser suites. A separate native peer deliberately
+withholds ACKs to check the in-flight limit and disconnect handling.
 
 ## Manual echo
 

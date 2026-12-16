@@ -1,3 +1,4 @@
+import { byteChannel } from './channel.js';
 const form = document.querySelector('form');
 const status = document.querySelector('output');
 form.onsubmit = (event) => {
@@ -30,9 +31,15 @@ form.onsubmit = (event) => {
       status.value = 'Connecting directly';
       peer = new RTCPeerConnection({ iceServers: stun ? [{ urls: stun }] : [] });
       peer.ondatachannel = ({ channel }) => {
-        const nonce = crypto.randomUUID();
-        channel.onmessage = async (event) => {
-          if (event.data !== nonce) return end('Unexpected response');
+        const nonce = new TextEncoder().encode(
+          crypto.randomUUID() + (location.hash === '#large' ? '🧪'.repeat(2621440) + '!' : '')
+        );
+        const stream = byteChannel(channel, (bytes) => {
+          if (bytes.length !== nonce.length || !bytes.every((b, i) => nonce[i] === b))
+            return end('Unexpected response');
+          verify().catch(() => end('Could not verify path'));
+        });
+        async function verify() {
           const stats = await peer.getStats();
           const transport = [...stats.values()].find((s) => s.selectedCandidatePairId);
           const pair = stats.get(transport?.selectedCandidatePairId);
@@ -42,11 +49,12 @@ form.onsubmit = (event) => {
           if (!direct || pair.state !== 'succeeded' || transport.dtlsState !== 'connected')
             return end('Echo received; direct path unverified');
           end(
-            `Direct echo verified: ${local.protocol} ${local.candidateType}/${remote.candidateType}, DTLS connected`
+            `Direct echo verified: ${local.protocol} ${local.candidateType}/${remote.candidateType}, DTLS connected, ${nonce.length} bytes`
           );
-        };
-        if (channel.readyState === 'open') channel.send(nonce);
-        else channel.onopen = () => channel.send(nonce);
+        }
+        const send = () => stream.send(nonce).catch(() => end('Send failed'));
+        if (channel.readyState === 'open') send();
+        else channel.onopen = send;
       };
       const gathered = new Promise(
         (resolve) =>

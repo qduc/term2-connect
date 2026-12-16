@@ -11,6 +11,7 @@ export async function listen(port = 0, ttlMs = 300_000, stun = '') {
   const browserKey = randomBytes(32).toString('base64url');
   const page = readFileSync(new URL('../public/index.html', import.meta.url));
   const script = readFileSync(new URL('../public/probe.js', import.meta.url));
+  const transport = readFileSync(new URL('./channel.js', import.meta.url));
   const http = createServer((req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader(
@@ -22,6 +23,8 @@ export async function listen(port = 0, ttlMs = 300_000, stun = '') {
       res.writeHead(200, { 'Content-Type': 'text/html' }).end(page);
     else if (req.method === 'GET' && req.url === '/probe.js')
       res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(script);
+    else if (req.method === 'GET' && req.url === '/channel.js')
+      res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(transport);
     else res.writeHead(404).end();
   });
   const ws = new WebSocketServer({
