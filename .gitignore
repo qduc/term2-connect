@@ -8,6 +8,8 @@ hosts.json
 connect.sqlite*
 coordinator.lock*
 uplink.json
+dist/
+*.tgz
 link.key
 ui.json
 .env

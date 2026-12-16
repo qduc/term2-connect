@@ -4,12 +4,50 @@ import { mkdirSync, lstatSync } from 'node:fs';
 import type { Authority } from './authority.ts';
 import { digest, secret } from './database.ts';
 
+function checkDirectory(dir: string) {
+  const info = lstatSync(dir);
+  if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & 0o077)
+    throw Error('Use a private 0700 directory owned by the coordinator user');
+}
+
+function existing(dir: string) {
+  checkDirectory(dir);
+  const path = join(dir, 'connect.sqlite');
+  if (!lstatSync(path).isFile()) throw Error('Start the coordinator first');
+  return new DatabaseSync(path);
+}
+
+function exclusive(dir: string) {
+  const lock = new DatabaseSync(join(dir, 'coordinator.lock'));
+  try {
+    lock.exec('BEGIN EXCLUSIVE');
+    return lock;
+  } catch {
+    lock.close();
+    throw Error('Another coordinator is active');
+  }
+}
+
+// Only offline: closing the coordinator first also ends every live attachment.
+export function resetSessions(dir: string) {
+  checkDirectory(dir);
+  const lock = exclusive(dir);
+  try {
+    const db = existing(dir);
+    try {
+      db.exec('BEGIN IMMEDIATE; DELETE FROM sessions; DELETE FROM bootstrap; COMMIT');
+    } finally {
+      db.close();
+    }
+  } finally {
+    lock.close();
+  }
+}
+
 // The ability to execute the owner-code command in the container is the only
 // bootstrap privilege. No network setup window, default password or logged key.
 export function ownerCode(dir: string) {
-  const db = new DatabaseSync(join(dir, 'connect.sqlite'), { open: false });
-  if (!lstatSync(join(dir, 'connect.sqlite')).isFile()) throw Error('Start the coordinator first');
-  db.open();
+  const db = existing(dir);
   try {
     const code = secret();
     db.prepare('INSERT OR REPLACE INTO bootstrap (id,hash,expires) VALUES (1,?,?)').run(
@@ -27,18 +65,10 @@ export function owner(dir: string, origin: string): Authority {
   if (new URL(origin).origin !== origin || (!loop && !origin.startsWith('https://')))
     throw Error('Use an HTTPS origin or http://127.0.0.1:PORT');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const info = lstatSync(dir);
-  if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & 0o077)
-    throw Error('Use a private 0700 directory owned by the coordinator user');
+  checkDirectory(dir);
   // An independent SQLite file holds the lifetime lock; the data file stays
   // writable by the short-lived owner-code process. Crash releases the lock.
-  const lock = new DatabaseSync(join(dir, 'coordinator.lock'));
-  try {
-    lock.exec('BEGIN EXCLUSIVE');
-  } catch {
-    lock.close();
-    throw Error('Another coordinator is active');
-  }
+  const lock = exclusive(dir);
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(join(dir, 'connect.sqlite'));

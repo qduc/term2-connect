@@ -15,6 +15,7 @@ test(
   { timeout: 60000 },
   async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 't2owner-'));
+    const cli = process.env.TERM2_TEST_INSTALLED_CLI ?? 'src/cli.ts';
     const port = '18897',
       origin = 'http://127.0.0.1:' + port;
     const env = {
@@ -58,6 +59,7 @@ test(
     edge = start('src/self-host.ts');
     await edge.ready;
     await assert.rejects(run('src/self-host.ts'), /Another coordinator is active/);
+    await assert.rejects(run('src/self-host.ts', 'reset-sessions'), /Another coordinator is active/);
     const page = await browser.newPage();
     page.setDefaultTimeout(6000);
     await page.goto(origin + '/account');
@@ -75,7 +77,7 @@ test(
     assert.equal((await exchange(code)).status(), 403);
     const token = (await page.locator('output').innerText()).split(' ').at(-1)!;
     const link = () => {
-      const p = promisify(execFile)(process.execPath, ['src/cli.ts', 'link', origin], { env, timeout: 4000 });
+      const p = promisify(execFile)(process.execPath, [cli, 'link', origin], { env, timeout: 4000 });
       p.child.stdin!.end(token);
       return p;
     };
@@ -87,7 +89,7 @@ test(
     assert.ok(!bytes.includes(token) && !bytes.includes(code));
     edge = start('src/self-host.ts');
     await edge.ready;
-    host = start('src/cli.ts', 'serve', '0');
+    host = start(cli, 'serve', '0');
     await host.ready;
     const owner = await browser.newPage();
     owner.setDefaultTimeout(6000);
@@ -96,7 +98,7 @@ test(
       await owner.getByRole('button', { name, exact: true }).click();
     await owner.getByRole('heading', { name: 'New chat' }).waitFor();
     await owner.close();
-    const grant = JSON.parse(await run('src/cli.ts', 'enable', 'laptop', app.origin));
+    const grant = JSON.parse(await run(cli, 'enable', 'laptop', app.origin));
     await page.reload();
     await page.getByRole('link', { name: 'Open' }).click();
     await page.fill('#code', grant.code);
@@ -112,5 +114,19 @@ test(
     await page.getByText('Sign out').click();
     await page.getByLabel('One-time owner code').waitFor();
     assert.equal((await page.request.get(origin + '/me')).status(), 401);
+    const other = await browser.newPage();
+    const login = await run('src/self-host.ts', 'owner-code');
+    const second = await other.request.post(origin + '/auth/owner', {
+      headers: { origin, 'x-term2-action': '1' },
+      data: login,
+    });
+    assert.equal(second.status(), 200);
+    const unused = await run('src/self-host.ts', 'owner-code');
+    await edge.stop();
+    await run('src/self-host.ts', 'reset-sessions');
+    edge = start('src/self-host.ts');
+    await edge.ready;
+    assert.equal((await other.request.get(origin + '/me')).status(), 401);
+    assert.equal((await exchange(unused)).status(), 403);
   }
 );

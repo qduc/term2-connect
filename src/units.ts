@@ -10,7 +10,7 @@ export function installUnits(target?: string) {
   const base = resolve(target ?? join(homedir(), '.config/systemd/user'));
   const dist = term2Dist();
   const node = process.execPath,
-    cli = fileURLToPath(new URL('./cli.ts', import.meta.url));
+    cli = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url));
   const web = join(dist, 'web.js'),
     daemon = join(dist, 'cli.js');
   for (const path of [node, cli, web, daemon]) {

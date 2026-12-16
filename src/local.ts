@@ -60,11 +60,15 @@ export async function local(directory: string, port: number) {
             !valid(registry.device(name, id).key, proof, 'join', name, id, nonce)
           )
             throw Error();
-          const child = fork(new URL('./connector.ts', import.meta.url), [], {
-            execArgv: [],
-            env: { PATH: process.env.PATH, STUN_URL: process.env.STUN_URL },
-            stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
-          });
+          const child = fork(
+            new URL(import.meta.url.endsWith('.ts') ? './connector.ts' : './connector.js', import.meta.url),
+            [],
+            {
+              execArgv: [],
+              env: { PATH: process.env.PATH, STUN_URL: process.env.STUN_URL },
+              stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+            }
+          );
           phase = 'joining';
           const peer = { name, id, child, active: false };
           peers.set(socket, peer);

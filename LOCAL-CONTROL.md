@@ -107,7 +107,30 @@ and UID; it proves network separation, not OS privilege separation. A hostile co
 public TLS, multi-owner routing, independent key recovery and real carrier networks remain
 outside this test. Don't port-forward these listeners.
 
-## Account coordinator (separate mode)
+## Self-hosted and managed authorities
+
+`src/platform.ts` owns the common session, WebSocket, machine and disconnect policy.
+The two explicit entry points choose an authority; missing GitHub configuration never
+silently falls back to local login. `src/authority.ts` defines the contract and its
+GitHub/PostgreSQL implementation. `src/self-host.ts` selects `src/owner.ts` with a
+single SQLite owner. Both require a separate host-side pairing and preserve grant checks.
+
+The SQLite authority uses the Node 24 built-in driver, WAL, transactional schema versioning
+and a separate exclusive SQLite lock for one coordinator per data directory. A CLI-only
+command mints a random 256-bit owner code, replacing any unspent code. Its hash is consumed
+by an atomic conditional delete within five minutes. `POST /auth/owner` requires the exact
+origin and action header; the code travels in the body. Successful login issues a 12-hour
+HttpOnly SameSite=Strict cookie (Secure on HTTPS). Host tokens and session IDs are stored
+only as hashes. The SQLite owner is not a developer team or multi-tenant account. Possession
+of the private volume or access to execute commands in the container implies administrative
+authority. Use a dedicated origin. On plain loopback HTTP, cookies are shared across ports
+on the same hostname; only use this mode on a trusted machine.
+
+`term2-connect link` persists an owner-provided outbound coordinator origin and bearer token
+in a private host-side `uplink.json`. `CONNECT_EDGE` and `CONNECT_TOKEN_FILE` take precedence
+when provided together. This credential is not a device approval or a machine signing key.
+
+## GitHub account coordinator (separate mode)
 
 `src/cloud.ts` runs `src/platform.ts`, **not** the single-link experiment. The account
 process has no `Registry`, daemon socket, native peer or Term2 installation. It serves the

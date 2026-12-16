@@ -1,5 +1,26 @@
 # Term2 Connect — Remote Control preview
 
+**Run your own coordinator or use a managed one.** Both use the same browser client,
+WebRTC transport, host authorization and Term2 runtime. You provide the development
+machine and its AI provider. There is no subscription check, external login or
+Term2-operated control plane required to self-host. No paid service is live yet.
+
+### Quick start: self-host without GitHub or PostgreSQL
+
+From this checkout with Docker Compose v2 and BuildKit:
+
+```sh
+docker compose up --build -d --wait
+docker compose exec connect node src/self-host.ts owner-code
+```
+
+Open **http://127.0.0.1:8790/account** on that computer. Enter the single-use code,
+register a host, then follow [the host setup and recovery guide](SELF-HOST.md).
+This builds a pinned UI from source, runs one unprivileged container and keeps SQLite
+in one private volume. The first build downloads packages and Term2 sources. No public
+image, domain, OAuth application, payment or managed database is required. The default
+port is **loopback only**; never forward plain HTTP onto a public network.
+
 Run the packaged Term2 web client over a signed WebRTC connection, with a separate
 connector process per device. The existing Term2 daemon owns sessions, approvals,
 provider access and work. The coordinator, connectors and machines in this preview
@@ -11,12 +32,16 @@ candidate, not an Internet-validated service. Do not expose the local owner API.
 
 | Entry point | Use |
 | --- | --- |
+| `npm run self-host` | Single-owner SQLite coordinator. See [self-hosting](SELF-HOST.md). |
 | `node src/cli.ts serve` | Local host, private registry and optional outbound connector |
 | `npm run cloud` | Account-backed coordinator, no Term2 runtime or machine keys. See [operator guide](DEPLOYMENT.md). |
 | `npm run edge` | Single-uplink loopback experiment, not the account service |
 | `npm start` | Echo probe only, no agent access |
 
-For the account tests install PostgreSQL 16 server/client utilities (`initdb`, `pg_ctl`,
+`npm run test:self-host` exercises the SQLite journey with the sibling build and an
+isolated provider. `npm run test:install` repeats it using a private CLI archive installed
+in a temporary prefix, with `term2-web` discovered via PATH. For the GitHub account tests
+install PostgreSQL 16 server/client utilities (`initdb`, `pg_ctl`,
 `pg_dump`, `pg_restore`, `psql`) and run as a non-root user. `npm run test:accounts` uses
 a temporary Unix-socket-only cluster and a local GitHub double. `npm run test:accounts:term2`
 extends that flow through the sibling's packaged web client and isolated daemon. For the

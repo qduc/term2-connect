@@ -1,5 +1,9 @@
 # Account coordinator: staged operator guide
 
+This guide is for **GitHub + PostgreSQL** (`deploy/compose.yaml`). For a single owner
+without external identity or database services, see [SELF-HOST.md](SELF-HOST.md) and
+the root `compose.yaml` instead. Do not mix volumes or environment files between modes.
+
 This guide describes a **single-replica, allowlisted preview**. Staging and testing do
 not authorize a deployment. The real DNS, VPS, GitHub OAuth and mobile carrier checks are
 separate operator actions. Review [the trust boundaries](LOCAL-CONTROL.md) first.

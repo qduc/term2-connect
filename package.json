@@ -1,14 +1,25 @@
 {
   "name": "term2-connect",
+  "version": "0.1.0-preview.1",
   "private": true,
+  "files": [
+    "dist/*.js",
+    "public/",
+    "migrations/",
+    "SELF-HOST.md",
+    "LOCAL-CONTROL.md",
+    "SECURITY.md"
+  ],
   "bin": {
-    "term2-connect": "src/cli.ts"
+    "term2-connect": "dist/cli.js"
   },
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
+    "prepack": "tsc -p tsconfig.build.json",
+    "test:install": "bash tests/install.sh",
     "control": "node src/cli.ts",
     "export:ui": "node src/export-ui.ts",
     "edge": "node src/edge.ts",
