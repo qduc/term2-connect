@@ -19,6 +19,7 @@ jobs:
           cache: npm
       - run: npm ci --include=dev
       - run: npx playwright install --with-deps chromium
+      - run: python3 -B -m unittest discover -s deploy -p "test_*.py"
       - run: npm run verify
       - run: npm run test:accounts
   term2:
