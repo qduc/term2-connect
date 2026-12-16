@@ -2,7 +2,8 @@
 import '../../term2/tests/helpers/isolate-test-env.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile, spawn } from 'node:child_process';
@@ -49,6 +50,24 @@ test('local control via real web UI and isolated daemon', { timeout: 80000 }, as
     return { proc, exit, ready: Promise.race([once(proc.stdout, 'data'), exit]) };
   }
   const nat = !!process.env.TERM2_TEST_BROWSER_NETNS;
+  const secret = join(directory, 'link.key'),
+    bundle = join(directory, 'ui.json');
+  function edgeServer() {
+    const proc = spawn('nsenter', ['-t', '1', '-n', process.execPath, 'src/edge.ts'], {
+      env: { PATH: process.env.PATH, CONNECT_TOKEN_FILE: secret, CONNECT_UI: bundle, PORT: '8790' },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    const exit = once(proc, 'exit');
+    return { proc, exit, ready: Promise.race([once(proc.stdout, 'data'), exit]) };
+  }
+  let edge;
+  if (nat) {
+    writeFileSync(secret, randomBytes(32).toString('base64url'), { mode: 0o600 });
+    await promisify(execFile)(process.execPath, ['src/export-ui.ts', bundle], { env, timeout: 15000 });
+    edge = edgeServer();
+    await edge.ready;
+    Object.assign(env, { CONNECT_EDGE: 'http://127.0.0.1:8790', CONNECT_TOKEN_FILE: secret });
+  }
   let instance = service(nat ? '8788' : '0');
   const browser = await chromium.launch();
   const remote = nat
@@ -64,11 +83,17 @@ test('local control via real web UI and isolated daemon', { timeout: 80000 }, as
     await browser.close();
     instance.proc.kill();
     await instance.exit;
+    if (edge) {
+      edge.proc.kill();
+      await edge.exit;
+    }
     await app.close();
     rmSync(directory, { recursive: true, force: true });
   });
   await instance.ready;
   const started = await cli('status');
+  if (nat) assert.equal(started.online, true);
+  const clientURL = started.edge ?? started.url;
   const page = await remote.newPage(
     nat ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {}
   );
@@ -97,7 +122,7 @@ test('local control via real web UI and isolated daemon', { timeout: 80000 }, as
     await page.goto(grant.url);
     await page.fill('#code', grant.code);
     await page.click('button:has-text("Pair")');
-    await page.waitForURL(started.url + '/');
+    await page.waitForURL(clientURL + '/');
     await page
       .getByRole('button', { name: nat ? 'In ' + app.workspaceName : app.workspaceName, exact: true })
       .first()
@@ -122,15 +147,25 @@ test('local control via real web UI and isolated daemon', { timeout: 80000 }, as
     assert.equal((await cli('machines'))[0].id, terminal.id);
     const { sessions } = await cli('sessions', 'demo');
     assert.equal(sessions[0].status, 'awaiting_interaction');
-    await page.goto(started.url + '/connect');
+    await page.goto(clientURL + '/connect');
     await page.getByRole('button', { name: 'Check activity' }).click();
     await page.getByRole('button', { name: /Needs you/ }).click();
     await approval.waitFor();
     // Drain the coordinator including the native peer; pending work belongs to the daemon.
-    await cli('stop');
-    assert.equal((await instance.exit)[0], 0);
-    instance = service(new URL(started.url).port);
-    await instance.ready;
+    if (edge) {
+      const reconnected = once(instance.proc.stdout, 'data', { signal: AbortSignal.timeout(10000) });
+      edge.proc.kill();
+      await edge.exit;
+      edge = edgeServer();
+      await edge.ready;
+      await reconnected;
+      assert.equal((await cli('status')).online, true);
+    } else {
+      await cli('stop');
+      assert.equal((await instance.exit)[0], 0);
+      instance = service(new URL(started.url).port);
+      await instance.ready;
+    }
     await page.reload();
     await approval.getByRole('button', { name: 'Run unsandboxed once' }).click();
     await page.getByText('Decision received', { exact: true }).waitFor();

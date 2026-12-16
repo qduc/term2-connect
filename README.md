@@ -1,9 +1,79 @@
-# Term2 Connect — local Remote Control preview
+# Term2 Connect — Remote Control preview
+
+**Run your own coordinator or use a managed one.** Both use the same browser client,
+WebRTC transport, host authorization and Term2 runtime. You provide the development
+machine and its AI provider. There is no subscription check, external login or
+Term2-operated control plane required to self-host. No paid service is live yet.
+
+### Quick start: self-host without GitHub or PostgreSQL
+
+From this checkout with Docker Compose v2 and BuildKit:
+
+```sh
+docker compose up --build -d --wait
+docker compose exec connect node src/self-host.ts owner-code
+```
+
+Open **http://127.0.0.1:8790/account** on that computer. Enter the single-use code,
+register a host, then follow [the host setup and recovery guide](SELF-HOST.md).
+This builds a pinned UI from source, runs one unprivileged container and keeps SQLite
+in one private volume. The first build downloads packages and Term2 sources. No public
+image, domain, OAuth application, payment or managed database is required. The default
+port is **loopback only**; never forward plain HTTP onto a public network.
 
 Run the packaged Term2 web client over a signed WebRTC connection, with a separate
 connector process per device. The existing Term2 daemon owns sessions, approvals,
 provider access and work. The coordinator, connectors and machines in this preview
-belong to **one trusted local OS user**. Nothing here is ready for public exposure.
+belong to **one trusted local OS user** in local mode. The separate **account mode**
+adds GitHub sign-in, PostgreSQL and owner-scoped signaling. It is an allowlisted beta
+candidate, not an Internet-validated service. Do not expose the local owner API.
+
+## Which mode?
+
+| Entry point | Use |
+| --- | --- |
+| `npm run self-host` | Single-owner SQLite coordinator. See [self-hosting](SELF-HOST.md). |
+| `node src/cli.ts serve` | Local host, private registry and optional outbound connector |
+| `npm run cloud` | Account-backed coordinator, no Term2 runtime or machine keys. See [operator guide](DEPLOYMENT.md). |
+| `npm run edge` | Single-uplink loopback experiment, not the account service |
+| `npm start` | Echo probe only, no agent access |
+
+`npm run test:self-host` exercises the SQLite journey with the sibling build and an
+isolated provider. `npm run test:install` repeats it using a private CLI archive installed
+in a temporary prefix, with `term2-web` discovered via PATH. For the GitHub account tests
+install PostgreSQL 16 server/client utilities (`initdb`, `pg_ctl`,
+`pg_dump`, `pg_restore`, `psql`) and run as a non-root user. `npm run test:accounts` uses
+a temporary Unix-socket-only cluster and a local GitHub double. `npm run test:accounts:term2`
+extends that flow through the sibling's packaged web client and isolated daemon. For the
+separate HTTPS, WSS and STUN smoke test run `npm run test:ingress` with Linux unprivileged
+namespaces, Caddy, coturn and OpenSSL. `npm run verify` is the standalone CI gate.
+
+## Two-process coordination lab
+
+`src/edge.ts` is a separate, **loopback-only** coordinator. It serves a pre-rendered UI
+and admits one outbound host installation, which can own multiple local registrations.
+The host still owns device grants, machine signing keys, native peer processes and the
+owner API. The edge does not need a Term2 checkout, private registry, native WebRTC or
+agent credentials at runtime. See [the split topology](LOCAL-CONTROL.md#separate-edge).
+
+```sh
+# Once on the trusted build machine, with Term2 already built:
+npm run export:ui
+node -e "const fs=require('node:fs');fs.writeFileSync('link.key',require('node:crypto').randomBytes(32).toString('base64url'),{mode:0o600,flag:'wx'})"
+# Terminal A, using the exported ui.json and the same private link.key:
+npm run edge
+# Terminal B, alongside the existing owner term2-web:
+CONNECT_EDGE=http://127.0.0.1:8790 node src/cli.ts serve 8788
+```
+
+Then use `enable` or `pair` below. Use the returned port **8790** for the browser.
+`status` reports the outbound link. Keep `link.key` private; never put it in the UI or a
+repository. Both files are deliberately created exclusively, not overwritten. Use
+`CONNECT_UI` on the edge and `CONNECT_TOKEN_FILE` on both processes for alternative
+paths. To run the edge from a minimal directory, copy `package.json`, `public/`,
+`src/{edge,rendezvous,shell}.ts`, `src/{channel,link,session}.js` and the exported UI,
+install the pinned `ws` dependency and provision the link secret separately. This is
+not a public deployment recipe.
 
 ## Try it locally
 
@@ -98,7 +168,7 @@ Install Chromium using `npx playwright install chromium` if not already installe
 | `npm run test:nat` | 10 MiB echo across the isolated IPv4 router below |
 | `npm run test:control` | Two local host fixtures, key mismatch, path denial, stream cancellation and revocation |
 | `npm run test:term2` | Real desktop Chromium, packaged UI and daemon, persistent grants, approval across restart, CLI watch/abort and detached work |
-| `npm run test:term2:nat` | Same real product with a 390×844 touch Chromium browser behind source NAT; verifies direct access to the owner's HTTP endpoint fails |
+| `npm run test:term2:nat` | Three isolated network stacks: 390×844 touch Chromium behind NAT, independent edge, and outbound host. Direct owner HTTP access fails; edge restart and approval recovery must succeed. |
 
 The last two suites use the sibling Term2 checkout's test helpers and isolated home.
 The NAT tests require Linux namespace support and tools listed below. Startup and shutdown

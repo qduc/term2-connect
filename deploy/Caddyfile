@@ -1,0 +1,17 @@
+{
+	admin off
+	email {$ACME_EMAIL}
+}
+
+{$CONNECT_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=86400"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+	request_body {
+		max_size 32KB
+	}
+	reverse_proxy {$CONNECT_UPSTREAM:edge:8790}
+}

@@ -29,9 +29,12 @@ exec timeout 45 unshare -Urnpf --mount-proc --kill-child bash --norc -euo pipefa
   iptables -t nat -A POSTROUTING -s 10.23.0.0/24 -o wan -p udp -j MASQUERADE
   trap "iptables -t nat -L POSTROUTING -vnx" EXIT
   if [[ ${TERM2_TEST_CONTROL_NAT:-} == 1 ]]; then
-    # Expose just the coordinator page and signaling socket in the browser namespace.
-    # The daemon and its HTTP BFF remain unreachable on host loopback.
-    nsenter -t "$b" -n socat TCP4-LISTEN:8788,bind=127.0.0.1,reuseaddr,fork "EXEC:nsenter -t $h -n socat STDIO TCP4\:127.0.0.1\:8788" &
+    # Both endpoints initiate TCP to the independent edge on router loopback.
+    # There is no TCP pipe from the browser to the host. WebRTC crosses real NAT.
+    ip link set lo up
+    for ns in "$b" "$h"; do
+      nsenter -t "$ns" -n socat TCP4-LISTEN:8790,bind=127.0.0.1,reuseaddr,fork "EXEC:nsenter -t 1 -n socat STDIO TCP4\:127.0.0.1\:8790" &
+    done
     TERM2_TEST_BROWSER_NETNS=$b nsenter -t "$h" -n node --import ../term2/node_modules/tsx/dist/loader.mjs --test tests/term2.flow.mts
   else
     nsenter -t "$h" -n socat TCP4-LISTEN:8787,bind=127.0.0.1,reuseaddr "EXEC:nsenter -t $b -n socat STDIO TCP4\:127.0.0.1\:8787" &

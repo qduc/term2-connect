@@ -1,0 +1,23 @@
+name: term2-self-host
+services:
+  connect:
+    build:
+      context: .
+      target: self-host
+    environment:
+      CONNECT_ORIGIN: ${CONNECT_ORIGIN:-http://127.0.0.1:8790}
+      STUN_URL: ${STUN_URL:-}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    ports: ['127.0.0.1:8790:8790']
+    volumes: ['registry:/data']
+    healthcheck:
+      test: ['CMD','node','-e',"require('http').get({host:'127.0.0.1',port:8790,path:'/healthz',headers:{host:new URL(process.env.CONNECT_ORIGIN).host}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 8
+volumes:
+  registry: {}

@@ -3,14 +3,17 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { createServer, createConnection } from 'node:net';
 import { once } from 'node:events';
-import { chmodSync, lstatSync, unlinkSync } from 'node:fs';
+import { chmodSync, lstatSync, readFileSync, unlinkSync, writeFileSync, mkdirSync } from 'node:fs';
 import { local } from './local.ts';
+import { uplink, validateLink } from './uplink.ts';
 
 const dir = resolve(process.env.TERM2_CONNECT_DIR ?? `${homedir()}/.term2-connect`);
 const path = resolve(dir, 'control.sock');
+const linkFile = resolve(dir, 'uplink.json');
 const args = process.argv.slice(2);
 const help = `term2-connect (local preview)
   serve [PORT]                 run loopback service (default 8788)
+  link ORIGIN                  save coordinator URL and token (stdin) for subsequent launches
   install-units [DIRECTORY]    write Linux user units; does not start or enable them
   enable NAME WEB_ORIGIN       register a trusted running term2-web and issue a key
   pair NAME                    issue a five-minute device key
@@ -55,6 +58,13 @@ async function serve(port: number) {
   if (Buffer.byteLength(path) > 103) throw Error('Use a shorter TERM2_CONNECT_DIR');
   process.umask(0o077);
   const app = await local(dir, port);
+  const saved =
+    !process.env.CONNECT_EDGE && lstatSync(linkFile, { throwIfNoEntry: false })
+      ? JSON.parse(readFileSync(linkFile, 'utf8'))
+      : undefined;
+  const edge = process.env.CONNECT_EDGE ?? saved?.edge;
+  let online = false;
+  let disconnect: (() => void) | undefined;
   const control = createServer((socket) => {
     socket.on('error', () => socket.destroy());
     socket.setTimeout(6000, () => socket.destroy());
@@ -74,6 +84,7 @@ async function serve(port: number) {
   async function stop() {
     if (stopping) return;
     stopping = true;
+    disconnect?.();
     control.close();
     await app.close();
   }
@@ -90,7 +101,7 @@ async function serve(port: number) {
       app.registry.add(name, value);
     }
     if (action === 'enable' || action === 'pair')
-      return { url: app.url + '/connect', ...app.registry.pair(name) };
+      return { url: (edge ?? app.url) + '/connect', ...app.registry.pair(name) };
     if (action === 'revoke' || action === 'disable') {
       if (action === 'revoke' && !value) throw Error('Device ID required');
       await app.revoke(name, action === 'revoke' ? value : undefined);
@@ -106,7 +117,7 @@ async function serve(port: number) {
         }))
       );
     if (action === 'devices') return status.machines;
-    if (action === 'status') return status;
+    if (action === 'status') return { ...status, ...(edge ? { edge, online } : {}) };
     if (action === 'stop') {
       void stop();
       return { ok: true };
@@ -128,17 +139,36 @@ async function serve(port: number) {
     control.listen(path);
     await once(control, 'listening');
     chmodSync(path, 0o600);
+    if (edge) {
+      const token = saved?.token ?? readFileSync(process.env.CONNECT_TOKEN_FILE ?? 'link.key', 'utf8').trim();
+      disconnect = uplink(app.url, edge, token, (value) => {
+        online = value;
+        if (value) console.log(`${edge}/connect`);
+      });
+    }
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
-    console.log(`${app.url}/connect`);
+    if (!edge) console.log(`${app.url}/connect`);
   } catch (e) {
+    control.close();
     await app.close();
     throw e;
   }
 }
 try {
   if (!args.length || args[0] === '--help') console.log(help);
-  else if (args[0] === 'install-units')
+  else if (args[0] === 'link') {
+    if (process.stdin.isTTY) throw Error('Supply the link token using stdin from a private file');
+    const token = readFileSync(0, 'utf8').trim(),
+      edge = args[1] ?? '';
+    validateLink(edge, token);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const st = lstatSync(dir);
+    if (!st.isDirectory() || st.uid !== process.getuid?.() || st.mode & 0o077)
+      throw Error('Private state directory required');
+    writeFileSync(linkFile, JSON.stringify({ edge, token }), { flag: 'wx', mode: 0o600 });
+    console.log('Link saved. Start or restart term2-connect serve.');
+  } else if (args[0] === 'install-units')
     console.log(JSON.stringify((await import('./units.ts')).installUnits(args[1])));
   else if (
     ['login', 'machines', 'forget', 'workspaces', 'sessions', 'create', 'send', 'watch', 'abort'].includes(

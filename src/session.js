@@ -26,11 +26,11 @@ export async function enroll(signal, code, exportable = false) {
   });
   return { ...enrolled, key: keys.privateKey };
 }
-export async function dial(d, signal, Peer, ended) {
+export async function dial(d, signal, Peer, ended, stun) {
   const { id } = d;
   const host = await crypto.subtle.importKey('spki', decode(d.host), algorithm, false, ['verify']);
   const ws = signal(),
-    peer = new Peer({ iceServers: [] });
+    peer = new Peer({ iceServers: stun ? [{ urls: stun }] : [] });
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => stop(), 30000);
     let nonce,

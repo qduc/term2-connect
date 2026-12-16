@@ -1,0 +1,56 @@
+:root {
+  color-scheme: light dark;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+}
+main {
+  max-width: 34rem;
+  margin: 10vh auto;
+  padding: 1rem;
+}
+header,
+article,
+form div {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  justify-content: space-between;
+}
+article {
+  border-bottom: 1px solid #8885;
+  padding: 0.8rem 0;
+}
+article span,
+input {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+form,
+output {
+  display: block;
+  margin-top: 1.6rem;
+  overflow-wrap: anywhere;
+}
+[hidden] {
+  display: none;
+}
+button,
+a,
+input {
+  font: inherit;
+  border: 1px solid #8886;
+  border-radius: 0.4rem;
+  padding: 0.45rem 0.7rem;
+}
+button,
+a {
+  cursor: pointer;
+  text-decoration: none;
+}
+a,
+form button {
+  background: #4f46e5;
+  color: white;
+}

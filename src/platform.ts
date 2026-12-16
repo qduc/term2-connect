@@ -1,0 +1,232 @@
+import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { IdentityConfig } from './github.ts';
+import { managed } from './authority.ts';
+import { digest, secret } from './database.ts';
+import { keepAlive, loadUI, slot } from './rendezvous.ts';
+import { browserServer } from './shell.ts';
+
+type Config = ((IdentityConfig & { databaseUrl: string }) | { origin: string; directory: string }) & {
+  bundle: string;
+  port: number;
+  bind?: string;
+  stun?: string;
+};
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+type Admission = { machine: string; session?: string; expires?: number };
+export async function platform(cfg: Config) {
+  const { origin } = cfg;
+  const address = new URL(origin).host;
+  if (cfg.stun && !/^stun:[a-zA-Z0-9.-]+:\d{1,5}$/.test(cfg.stun)) throw Error('Invalid STUN endpoint');
+  if ('fixture' in cfg && cfg.fixture && cfg.bind && cfg.bind !== '127.0.0.1')
+    throw Error('Fixture must stay on loopback');
+  const ui = loadUI(cfg.bundle);
+  for (const filename of ['account.html', 'account.js', 'account.css']) {
+    ui.set(filename.endsWith('html') ? '/account' : '/' + filename, {
+      mime: filename.endsWith('html')
+        ? 'text/html; charset=utf-8'
+        : filename.endsWith('css')
+          ? 'text/css'
+          : 'text/javascript',
+      data: readFileSync(new URL('../public/' + filename, import.meta.url)),
+    });
+  }
+  const routes = new Map<string, ReturnType<typeof slot>>();
+  const sessions = new Map<WebSocket, Admission>();
+  const admissions = new WeakMap<IncomingMessage, Admission>();
+  const auth =
+    'directory' in cfg ? (await import('./owner.ts')).owner(cfg.directory, origin) : await managed(cfg);
+  // Bound allocations globally for the single-host beta; do not trust forwarded IPs.
+  let resetAt = Date.now() + 60000,
+    starts = 0,
+    upgrades = 0;
+  function allow(kind: 'login' | 'upgrade') {
+    if (Date.now() >= resetAt) {
+      resetAt = Date.now() + 60000;
+      starts = upgrades = 0;
+    }
+    return kind === 'login' ? ++starts <= 60 : ++upgrades <= 600;
+  }
+  let generation = 0;
+  const server = browserServer(
+    ui,
+    () => address,
+    async (req, res) => {
+      const url = new URL(req.url!, origin),
+        path = url.pathname;
+      const reply = (status: number, value: unknown = {}) => {
+        res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+        return true;
+      };
+      if (path === '/healthz') {
+        await auth.health();
+        return reply(200, { ready: true });
+      }
+      if (path === '/account' || path === '/account.js' || path === '/account.css') {
+        res.setHeader(
+          'content-security-policy',
+          "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        );
+        return false;
+      }
+      if (path === '/auth/owner' && req.method === 'POST' && auth.login.kind === 'owner') {
+        if (req.headers.origin !== origin || req.headers['x-term2-action'] !== '1') return reply(403);
+        if (!allow('login')) return reply(429);
+        let code = '';
+        for await (const part of req) {
+          code += part;
+          if (code.length > 64) return reply(400);
+        }
+        const cookie = auth.login.exchange(code);
+        if (!cookie) return reply(403);
+        res.setHeader('set-cookie', cookie);
+        return reply(200);
+      }
+      if (path === '/auth/login' && req.method === 'GET' && auth.login.kind === 'github') {
+        if (!allow('login')) return reply(429);
+        await auth.login.start(res);
+        return true;
+      }
+      if (path === '/auth/callback' && req.method === 'GET' && auth.login.kind === 'github') {
+        await auth.login.callback(req, res, url.searchParams);
+        return true;
+      }
+      if (path.startsWith('/_next/static/')) return false;
+      const session = await auth.identify(req);
+      if (!session) {
+        if (path === '/' || path === '/connect' || path === '/connect/devices.html') {
+          res.writeHead(302, { location: '/account' }).end();
+          return true;
+        }
+        return reply(401, { login: auth.login.kind });
+      }
+      if (req.method === 'GET' && path === '/me') {
+        const rows = await auth.machines(session.owner);
+        return reply(200, {
+          owner: session.owner,
+          machines: rows.map((m) => ({ ...m, online: !!routes.get(m.id)?.online() })),
+        });
+      }
+      if (req.method === 'GET' && path === '/connect/ice') return reply(200, { stun: cfg.stun });
+      if (req.method === 'GET' && path === '/connect') {
+        res.writeHead(302, { location: '/account' }).end();
+        return true;
+      }
+      if (req.method === 'GET') return false;
+      if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-term2-action'] !== '1')
+        return reply(403);
+      if (path === '/logout') {
+        await auth.logout(session.hash);
+        generation++;
+        for (const [ws, a] of sessions) if (a.session === session.hash) ws.terminate();
+        res.setHeader('set-cookie', auth.clear);
+        res.setHeader('clear-site-data', '"storage"');
+        return reply(200);
+      }
+      if (path === '/machines') {
+        const name = url.searchParams.get('name') ?? '';
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/.test(name)) return reply(400);
+        const id = randomUUID(),
+          token = secret();
+        return (await auth.add(session.owner, id, name, digest(token)))
+          ? reply(201, { id, token })
+          : reply(409);
+      }
+      const id = url.searchParams.get('id') ?? '';
+      if (path === '/remove' && uuid.test(id)) {
+        if (!(await auth.remove(session.owner, id))) return reply(404);
+        generation++;
+        routes.get(id)?.close();
+        routes.delete(id);
+        return reply(200);
+      }
+      return reply(404);
+    }
+  );
+  async function authorize(req: IncomingMessage): Promise<Admission | undefined> {
+    if (req.headers.host !== address) return;
+    if (req.url === '/host' && !req.headers.origin) {
+      const bearer = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
+      if (!bearer) return;
+      const machine = await auth.resolve(digest(bearer));
+      if (machine) return { machine };
+      return;
+    }
+    if (req.headers.origin !== origin) return;
+    const url = new URL(req.url!, origin),
+      machine = url.searchParams.get('machine') ?? '';
+    if (url.pathname !== '/connect/signal' || !uuid.test(machine)) return;
+    const session = await auth.identify(req);
+    if (!session) return;
+    if (await auth.owns(session.owner, machine))
+      return { machine, session: session.hash, expires: session.expires };
+  }
+  const sockets = new WebSocketServer({
+    server,
+    maxPayload: 98304,
+    perMessageDeflate: false,
+    verifyClient: ({ req }, done) => {
+      if (!allow('upgrade') || sessions.size >= 256) return done(false, 429);
+      const before = generation;
+      void authorize(req).then(
+        (a) => {
+          if (!a || before !== generation) return done(false, 403);
+          admissions.set(req, a);
+          done(true);
+        },
+        () => done(false, 503)
+      );
+    },
+  });
+  const heartbeat = keepAlive(sockets);
+  sockets.on('connection', (ws, req) => {
+    const admission = admissions.get(req)!;
+    const { machine, expires } = admission;
+    let route = routes.get(machine);
+    if (!route && admission.session) return ws.close(4002);
+    if (!route) {
+      route = slot();
+      routes.set(machine, route);
+    }
+    sessions.set(ws, admission);
+    const timer = expires ? setTimeout(() => ws.terminate(), Math.max(0, expires - Date.now())) : undefined;
+    route.attach(ws, !admission.session);
+    ws.once('close', () => {
+      clearTimeout(timer);
+      sessions.delete(ws);
+      if (routes.get(machine) === route && !route.online()) routes.delete(machine);
+    });
+  });
+  const gc = setInterval(() => {
+    void auth.expire().catch(() => console.error('Expiry cleanup failed'));
+  }, 300000);
+  let closing = false;
+  async function close() {
+    if (closing) return;
+    closing = true;
+    generation++;
+    clearInterval(heartbeat);
+    clearInterval(gc);
+    for (const ws of sockets.clients) ws.terminate();
+    sockets.close();
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+    await auth.close();
+  }
+  auth.onLost(() => {
+    console.error('Lost coordinator lease');
+    process.exitCode = 1;
+    void close();
+  });
+  try {
+    server.listen(cfg.port, cfg.bind ?? '127.0.0.1');
+    await once(server, 'listening');
+  } catch (e) {
+    await close();
+    throw e;
+  }
+  return { close };
+}

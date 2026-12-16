@@ -1,15 +1,34 @@
 {
   "name": "term2-connect",
+  "version": "0.1.0-preview.1",
   "private": true,
+  "files": [
+    "dist/*.js",
+    "public/",
+    "migrations/",
+    "SELF-HOST.md",
+    "LOCAL-CONTROL.md",
+    "SECURITY.md"
+  ],
   "bin": {
-    "term2-connect": "src/cli.ts"
+    "term2-connect": "dist/cli.js"
   },
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
+    "prepack": "tsc -p tsconfig.build.json",
+    "test:install": "bash tests/install.sh",
     "control": "node src/cli.ts",
+    "export:ui": "node src/export-ui.ts",
+    "edge": "node src/edge.ts",
+    "cloud": "node src/cloud.ts",
+    "self-host": "node src/self-host.ts",
+    "test:self-host": "node --import ../term2/node_modules/tsx/dist/loader.mjs --test tests/self-host.flow.mts",
+    "test:accounts": "bash tests/postgres.sh",
+    "test:accounts:term2": "TERM2_TEST_ACCOUNTS_FULL=1 bash tests/postgres.sh",
+    "test:ingress": "bash tests/ingress.sh",
     "start": "node src/serve.ts",
     "peer": "node src/peer.ts",
     "test": "node --test tests/*.test.ts",
@@ -18,16 +37,24 @@
     "test:control": "node --test tests/control.flow.mts",
     "test:term2:nat": "TERM2_TEST_CONTROL_NAT=1 bash tests/nat.sh",
     "verify:local": "npm run check && npm test && npm run test:nat && npm run test:control && npm run test:term2 && npm run test:term2:nat",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "lint": "eslint src public && prettier --check src public tests package.json tsconfig.json",
+    "verify": "npm run check && npm run lint && npm test"
   },
   "dependencies": {
     "@roamhq/wrtc": "0.10.0",
+    "pg": "8.23.1",
     "ws": "8.23.2"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
     "@types/ws": "8.18.2",
+    "eslint": "10.17.0",
+    "globals": "17.3.0",
     "playwright": "1.63.0",
+    "prettier": "3.8.1",
     "typescript": "7.0.2"
   }
 }

@@ -90,10 +90,10 @@ export async function terminal(args) {
       action === 'send'
         ? { text, clientRequestId }
         : action === 'create'
-        ? { workspaceId: session }
-        : action === 'abort'
-        ? { turnId, discardQueue: false }
-        : undefined;
+          ? { workspaceId: session }
+          : action === 'abort'
+            ? { turnId, discardQueue: false }
+            : undefined;
     const response = await connection.request(
       new Request(d.origin + '/api/agent/' + routes[action], {
         method: body ? 'POST' : 'GET',
