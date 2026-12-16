@@ -75,15 +75,15 @@
     <h1>Machines</h1>
     <section aria-label="Paired machines"></section>
     <label for="code">Pair a trusted machine</label>
-    <form>
+    <form method="post">
       <input
         id="code"
-        name="code"
+        disabled
         type="password"
         autocomplete="off"
         placeholder="One-time key"
         required
-      /><button>Pair</button>
+      /><button disabled>Pair</button>
     </form>
     <small
       >Only pair a device you trust to control your coding agent. Get a key on the host with

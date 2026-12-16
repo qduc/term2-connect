@@ -103,7 +103,8 @@ test(
     await page.getByRole('link', { name: 'Open' }).click();
     await page.fill('#code', grant.code);
     await page.getByRole('button', { name: 'Pair' }).click();
-    await page.getByRole('textbox', { name: 'Message' }).fill('hello owner');
+    await page.waitForURL(origin + '/');
+    await page.getByRole('textbox', { name: 'Message' }).fill('hello owner', { timeout: 30000 });
     await page.getByRole('button', { name: 'Send message' }).click();
     await page.getByText('Self-hosted response', { exact: true }).waitFor();
     assert.equal(app.model.turn('hello owner').length, 1);

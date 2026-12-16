@@ -106,10 +106,14 @@ async function render() {
     list.append(row);
   }
   const form = document.querySelector('form');
+  const input = document.querySelector('#code');
+  const submit = form.querySelector('button');
   const output = document.querySelector('output');
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const code = form.elements.code.value.trim();
+    if (submit.disabled) return;
+    input.disabled = submit.disabled = true;
+    const code = input.value.trim();
     form.reset();
     try {
       output.value = 'Pairing…';
@@ -118,11 +122,16 @@ async function render() {
       await store('put', device);
       select(device);
     } catch {
+      input.disabled = submit.disabled = false;
       output.value = 'Could not pair. Request a new one-time key on the host.';
     }
   };
+  input.disabled = submit.disabled = false;
 }
-if (location.pathname === '/connect/devices.html') void render();
+if (location.pathname === '/connect/devices.html')
+  void render().catch(() => {
+    document.querySelector('output').value = 'Browser storage unavailable. Allow site storage and reload.';
+  });
 
 // Never retarget a still-open chat when navigating between machine selections.
 const selectedDevice = sessionStorage.getItem('term2-device');
