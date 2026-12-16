@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { database } from './database.ts';
-import { github, type IdentityConfig } from './github.ts';
+import { admitted, github, type IdentityConfig } from './github.ts';
 
 export type Authority = {
   identify(req: IncomingMessage): Promise<{ owner: string; hash: string; expires: number } | undefined>;
@@ -59,7 +59,7 @@ export async function managed(cfg: IdentityConfig & { databaseUrl: string }): Pr
     },
     async resolve(hash) {
       const { rows } = await db.query('SELECT id,owner FROM machines WHERE token_hash=$1', [hash]);
-      if (rows.length && cfg.allowedIds.has(rows[0].owner)) return rows[0].id;
+      if (rows.length && admitted(cfg.allowedIds, rows[0].owner)) return rows[0].id;
     },
     async health() {
       await lease.query('SELECT 1');

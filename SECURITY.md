@@ -1,7 +1,8 @@
 # Security policy
 
 This is a preview, not an audited Internet service. The SQLite mode has one trusted
-owner; the GitHub-backed coordinator is allowlisted. Keep development host listeners
+owner; the GitHub-backed coordinator accepts a list of numeric account IDs or explicit
+self-service signup (`GITHUB_IDS=all-github-users`). Keep development host listeners
 private. Pairing grants control of a coding agent and its tools. If a browser is lost,
 revoke the grant on the host and follow the session recovery steps in SELF-HOST.md.
 

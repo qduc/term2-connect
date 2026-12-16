@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="/account.css" />
   <main>
     <header>Term2 Connect <button id="logout" hidden>Sign out</button></header>
-    <h1>My machines</h1>
+    <h1>Connect to your computer</h1>
     <a id="login" href="/auth/login" hidden>Sign in with GitHub</a>
     <form id="owner" hidden>
       <label for="passcode">One-time owner code</label>
@@ -17,6 +17,11 @@
       </p>
     </form>
     <section id="machines"></section>
+    <section id="setup" hidden>
+      <p>On the computer where you run Term2, start the server and choose remote access.</p>
+      <div class="command"><code id="command">term2 --server</code><button id="copy">Copy</button></div>
+      <p>Keep the server running. Once connected, your computer will appear here.</p>
+    </section>
     <form id="device" hidden>
       <label for="device-code">Connect a computer</label>
       <div>
@@ -25,30 +30,37 @@
           required
           maxlength="8"
           autocomplete="off"
-          placeholder="Enter the code"
+          placeholder="Code from your terminal"
         /><button>Preview</button>
       </div>
     </form>
     <section id="trust" hidden>
       <p id="trust-name"></p>
-      <p>Trust THIS ACCOUNT to control this computer? No further browser pairing will be required.</p>
+      <p id="verify-code"></p>
+      <p>
+        Only confirm if you started this request and the code matches your terminal. Anyone signed into this
+        account can control Term2 on this computer without another pairing code.
+      </p>
       <button id="confirm-trust">Confirm trust</button>
       <button id="cancel-trust">Cancel</button>
     </section>
-    <form id="register" hidden>
-      <label for="name">Register a host</label>
-      <div>
-        <input
-          id="name"
-          name="name"
-          placeholder="dev-vps"
-          required
-          maxlength="48"
-          pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]*"
-        /><button>Add</button>
-      </div>
-    </form>
     <output aria-live="polite"></output>
+    <details id="legacy" hidden>
+      <summary>Manual setup for older hosts</summary>
+      <form id="register">
+        <label for="name">Register a host</label>
+        <div>
+          <input
+            id="name"
+            name="name"
+            placeholder="dev-vps"
+            required
+            maxlength="48"
+            pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]*"
+          /><button>Add</button>
+        </div>
+      </form>
+    </details>
   </main>
   <script type="module" src="/account.js"></script>
 </html>

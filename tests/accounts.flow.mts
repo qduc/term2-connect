@@ -87,7 +87,7 @@ test(
       fixture,
       clientId: 'test',
       clientSecret: 'fixture',
-      allowedIds: new Set(['100', '200']),
+      allowedIds: new Set(['100']),
     };
     let edge = await platform(config);
     const browser = await chromium.launch();
@@ -108,6 +108,7 @@ test(
         await page.getByText(/Sign in failed/).waitFor();
         return page;
       }
+      await page.getByText('Manual setup for older hosts').click();
       await page.getByLabel('Register a host').fill('dev');
       await page.getByRole('button', { name: 'Add', exact: true }).click();
       await page.getByText(/Save this token/).waitFor();
@@ -116,8 +117,11 @@ test(
     assert.equal((await fetch(origin + '/auth/callback?state=bad&code=bad')).status, 403);
     const denied = await login(300);
     assert.equal((await denied.request.get(origin + '/me')).status(), 401);
-    const alice = await login(100),
-      bob = await login(200);
+    const alice = await login(100);
+    await edge.close();
+    const customerConfig = { ...config, allowedIds: 'all-github-users' as const };
+    edge = await platform(customerConfig);
+    const bob = await login(200);
     const machine = async (page: typeof alice) =>
       (await (await page.request.get(origin + '/me')).json()).machines[0];
     const a = await machine(alice),
@@ -137,7 +141,7 @@ test(
       await db.end();
     }
     await edge.close();
-    edge = await platform(config);
+    edge = await platform(customerConfig);
     assert.equal((await machine(alice)).id, a.id);
     const base = origin.replace('http:', 'ws:');
     const uplink = () => new WebSocket(base + '/host', { headers: { authorization: 'Bearer ' + token } });
@@ -174,13 +178,18 @@ test(
       (await fetch(origin + '/register/preview', { method: 'POST', body: registration.code })).status,
       401
     );
-    await alice.reload();
-    await alice.getByLabel('Connect a computer').fill(registration.code);
-    await alice.getByRole('button', { name: 'Preview' }).click();
-    await alice.getByText('Computer: automatic').waitFor();
+    const desktop = await browser.newPage();
+    desktop.setDefaultTimeout(5000);
+    user = 100;
+    await desktop.goto(origin + '/account#activate=' + registration.code);
+    await desktop.getByText('Sign in with GitHub').click();
+    await desktop.getByText('Computer: automatic').waitFor();
+    assert.equal(desktop.url(), origin + '/account');
+    await desktop.getByText('Code: ' + registration.code).waitFor();
     assert.equal((await poll(registration.deviceCode)).status, 202);
-    await alice.getByRole('button', { name: 'Confirm trust' }).click();
-    await alice.getByText(/Computer approved/).waitFor();
+    await desktop.getByRole('button', { name: 'Confirm trust' }).click();
+    await desktop.getByText(/Computer approved/).waitFor();
+    await desktop.close();
     const approved = await poll(registration.deviceCode);
     assert.equal(approved.status, 200);
     const automatic = await approved.json();

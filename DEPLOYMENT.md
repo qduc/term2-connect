@@ -4,7 +4,7 @@ This guide is for **GitHub + PostgreSQL** (`deploy/compose.yaml`). For a single 
 without external identity or database services, see [SELF-HOST.md](SELF-HOST.md) and
 the root `compose.yaml` instead. Do not mix volumes or environment files between modes.
 
-This guide describes a **single-replica, allowlisted preview**. Staging and testing do
+This guide describes a **single-replica preview**. Staging and testing do
 not authorize a deployment. The real DNS, VPS, GitHub OAuth and mobile carrier checks are
 separate operator actions. Review [the trust boundaries](LOCAL-CONTROL.md) first.
 
@@ -39,7 +39,10 @@ WSS connection. Do not expose ports 8787, 8788, 8790, PostgreSQL or the daemon's
    dedicated to this deployment. Never paste the client secret or server credentials into chat.
 3. In the coordinator checkout, copy `deploy/example.env` to `deploy/.env` and replace all
    placeholders. Set `CONNECT_DOMAIN` to a hostname only, `ACME_EMAIL`, `GITHUB_CLIENT_ID`,
-   and comma-separated `GITHUB_IDS`. Run `deploy/ops.sh prepare` once. This creates random
+    and comma-separated `GITHUB_IDS`. To explicitly allow self-service registration for any
+    GitHub user, set `GITHUB_IDS=all-github-users` instead. Use an allowlist until the
+    production callback, tenant isolation and ingress limits have been verified. Missing
+    or malformed policy is a startup error. Run `deploy/ops.sh prepare` once. This creates random
    PostgreSQL administrator and application passwords in an owner-only `deploy/secrets/`
    directory. Supply `deploy/secrets/oauth_secret` privately. The individual files need mode
    0444 **inside the 0700 directory** so the distinct container UIDs can read their selected

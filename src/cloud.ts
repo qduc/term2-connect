@@ -8,15 +8,13 @@ function required(key: string) {
 const read = (name: string) => readFileSync(required(name), 'utf8').trim();
 const db = new URL(required('DATABASE_URL'));
 db.password = read('DATABASE_PASSWORD_FILE');
+const policy = required('GITHUB_IDS');
+if (policy !== 'all-github-users' && !/^\s*[1-9]\d*(?:\s*,\s*[1-9]\d*)*\s*$/.test(policy))
+  throw Error('Expected comma-separated GitHub IDs or all-github-users');
 const app = await platform({
   databaseUrl: db.href,
   origin: required('CONNECT_ORIGIN'),
-  allowedIds: new Set(
-    required('GITHUB_IDS')
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => /^\d+$/.test(s))
-  ),
+  allowedIds: policy === 'all-github-users' ? policy : new Set(policy.split(',').map((id) => id.trim())),
   clientId: required('GITHUB_CLIENT_ID'),
   clientSecret: read('GITHUB_SECRET_FILE'),
   bundle: required('CONNECT_UI'),

@@ -4,9 +4,27 @@ const owner = document.querySelector('#owner');
 const logout = document.querySelector('#logout');
 const device = document.querySelector('#device');
 const trust = document.querySelector('#trust');
+const setup = document.querySelector('#setup');
+const command = document.querySelector('#command');
+const activation = new URLSearchParams(location.hash.slice(1)).get('activate');
+if (activation) {
+  history.replaceState(null, '', '/account');
+  if (/^[A-Z2-9]{8}$/.test(activation)) sessionStorage.setItem('activation', activation);
+}
+if (location.origin !== 'https://connect.term2.dev') command.textContent += ' --origin ' + location.origin;
+document.querySelector('#copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(command.textContent);
+    output.value = 'Command copied.';
+  } catch {
+    output.value = 'Select and copy the command above.';
+  }
+};
 let pendingCode;
 async function action(path, body) {
   const response = await fetch(path, { method: 'POST', headers: { 'x-term2-action': '1' }, body });
+  if (response.status === 410)
+    throw Error('That code is invalid or expired. Start again from your terminal.');
   if (!response.ok)
     throw Error(
       response.status === 409 ? 'That machine name is taken.' : 'Action failed. Reload and sign in again.'
@@ -23,7 +41,15 @@ async function refresh() {
   }
   if (!response.ok) throw Error('Cannot load machines.');
   const { machines } = await response.json();
-  form.hidden = logout.hidden = device.hidden = false;
+  document.querySelector('h1').textContent = 'My machines';
+  document.querySelector('#legacy').hidden = logout.hidden = device.hidden = false;
+  setup.hidden = !!machines.length || !trust.hidden;
+  const code = sessionStorage.getItem('activation');
+  if (code) {
+    sessionStorage.removeItem('activation');
+    document.querySelector('#device-code').value = code;
+    device.requestSubmit();
+  }
   const list = document.querySelector('#machines');
   const snapshot = JSON.stringify(machines);
   if (list.dataset.snapshot === snapshot) return;
@@ -66,6 +92,8 @@ device.onsubmit = async (e) => {
   try {
     const { name } = await action('/register/preview', code);
     document.querySelector('#trust-name').textContent = 'Computer: ' + name;
+    document.querySelector('#verify-code').textContent = 'Code: ' + code;
+    setup.hidden = true;
     pendingCode = code;
     trust.hidden = false;
   } catch (error) {
@@ -84,6 +112,7 @@ document.querySelector('#confirm-trust').onclick = async () => {
   try {
     await action('/register/approve', code);
     device.reset();
+    setup.hidden = true;
     output.value = 'Computer approved. Return to the computer to finish connecting.';
     await refresh();
   } catch (error) {

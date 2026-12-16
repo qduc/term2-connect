@@ -71,6 +71,7 @@ test(
     assert.equal((await page.request.post(origin + '/auth/owner', { data: code })).status(), 403);
     await page.getByLabel('One-time owner code').fill(code);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByText('Manual setup for older hosts').click();
     await page.getByLabel('Register a host').fill('laptop');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await page.getByText(/Save this token/).waitFor();

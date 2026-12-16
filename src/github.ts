@@ -6,9 +6,13 @@ export type IdentityConfig = {
   origin: string;
   clientId: string;
   clientSecret: string;
-  allowedIds: ReadonlySet<string>;
+  allowedIds: ReadonlySet<string> | 'all-github-users';
   fixture?: string;
 };
+// The same policy applies to new logins, existing sessions and machine uplinks.
+export function admitted(policy: IdentityConfig['allowedIds'], owner: string) {
+  return /^[1-9]\d*$/.test(owner) && (policy === 'all-github-users' || policy.has(owner));
+}
 export function github(config: IdentityConfig, db: Pool) {
   const { origin, clientId, clientSecret, allowedIds, fixture } = config;
   const lab = !!fixture;
@@ -19,7 +23,7 @@ export function github(config: IdentityConfig, db: Pool) {
       : !origin.startsWith('https://') || new URL(origin).origin !== origin
   )
     throw Error('Insecure OAuth configuration');
-  if (!clientId || !clientSecret || !allowedIds.size)
+  if (!clientId || !clientSecret || (allowedIds !== 'all-github-users' && !allowedIds.size))
     throw Error('Missing GitHub configuration or allowed IDs');
   const redirect_uri = origin + '/auth/callback';
   const base = fixture ?? 'https://github.com';
@@ -44,7 +48,7 @@ export function github(config: IdentityConfig, db: Pool) {
       [hash]
     );
     const row = r.rows[0];
-    if (row && allowedIds.has(row.owner))
+    if (row && admitted(allowedIds, row.owner))
       return { owner: row.owner as string, hash, expires: Number(row.expires_at) };
   }
   async function login(res: ServerResponse) {
@@ -102,7 +106,7 @@ export function github(config: IdentityConfig, db: Pool) {
     });
     if (!profile.ok) return deny();
     const { id } = (await profile.json()) as { id: number };
-    if (!Number.isSafeInteger(id) || !allowedIds.has(String(id))) return deny();
+    if (!Number.isSafeInteger(id) || !admitted(allowedIds, String(id))) return deny();
     const session = secret();
     await db.query('INSERT INTO accounts(github_id) VALUES ($1) ON CONFLICT DO NOTHING', [id]);
     await db.query('INSERT INTO browser_sessions(session_hash,owner) VALUES ($1,$2)', [digest(session), id]);

@@ -11,13 +11,14 @@ With this coordinator and a Term2 build that lists `--login-connect` in its help
 configure a provider and workspace locally, then on the computer to control:
 
 ```sh
-term2 --login-connect --origin https://connect.example.org --name workstation
-term2 --server
+term2 --server --origin https://connect.example.org --name workstation
 ```
 
-Substitute your trusted origin. On `/account`, sign in and enter the CLI's code
-under **Connect a computer**, check the name and confirm. Once the CLI confirms
-registration, start the server. **Open** connects a signed-in browser without
+Substitute your trusted origin. Choose remote access when asked. Sign in in the
+browser that opens, or visit `/account` and enter the CLI's code under **Connect
+a computer**. Check the name and code before confirming. For unattended startup,
+enroll first with `term2 --login-connect` using the same flags, then start
+`term2 --server`. **Open** connects a signed-in browser without
 another code. This explicitly trusts the coordinator to admit that account;
 keep using manual pairing below if you want separately approved devices.
 `term2 --logout-connect` forgets the local credential and disconnects attachments;
@@ -47,8 +48,8 @@ Run the packaged Term2 web client over a signed WebRTC connection, with a separa
 connector process per device. The existing Term2 daemon owns sessions, approvals,
 provider access and work. The coordinator, connectors and machines in this preview
 belong to **one trusted local OS user** in local mode. The separate **account mode**
-adds GitHub sign-in, PostgreSQL and owner-scoped signaling. It is an allowlisted beta
-candidate, not an Internet-validated service. Do not expose the local owner API.
+adds GitHub sign-in, PostgreSQL and owner-scoped signaling. Configure numeric GitHub
+IDs or explicitly opt into self-service as described in DEPLOYMENT.md. Do not expose the local owner API.
 
 ## Which mode?
 

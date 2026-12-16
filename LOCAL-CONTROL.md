@@ -167,7 +167,11 @@ only with explicit IPv4 loopback origins. The production entry point always uses
 
 `src/github.ts` stores one-use five-minute OAuth state digests and the PKCE verifier in
 PostgreSQL. A successful callback verifies the user by immutable numeric GitHub ID, checks
-the operator allowlist and discards the GitHub API token after profile lookup. Login cookies
+the configured admission policy and discards the GitHub API token after profile lookup.
+The same policy (numeric ID list or explicit `all-github-users`) gates existing sessions
+and host credentials at connection time. Self-service never changes machine ownership
+checks. Desktop activation keeps only the short confirmation code in tab storage across
+sign-in, clears the fragment, and previews the computer without approving it. Login cookies
 are HttpOnly, Secure, SameSite=Lax and host-only for 12 hours. Stored session and host
 tokens are SHA-256 digests of high-entropy random values. Sessions do not contain machine
 private keys. Only the host can accept local device pairings and resolve agent requests.
