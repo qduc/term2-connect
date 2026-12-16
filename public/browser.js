@@ -170,16 +170,18 @@ indicator.textContent = `
 `;
 function publish(update) {
   state = { ...state, ...update };
-  if (indicator.isConnected) document.documentElement.dataset.linkState = state.status;
   window.__TERM2_REMOTE_STATE__ = state;
   window.dispatchEvent(new Event('term2-remote-state'));
+  // The shell can mount before this module loads. It acknowledges the
+  // first state event synchronously even if we missed its ready event.
+  if (window.__TERM2_REMOTE_UI__ && !indicator.isConnected) {
+    notice?.remove();
+    notice = undefined;
+    document.head.append(indicator);
+  }
+  if (indicator.isConnected) document.documentElement.dataset.linkState = state.status;
 }
-window.addEventListener('term2-remote-ready', () => {
-  notice?.remove();
-  notice = undefined;
-  document.head.append(indicator);
-  publish({});
-});
+window.addEventListener('term2-remote-ready', () => publish({}));
 window.__TERM2_REMOTE_DISCONNECT__ = () => {
   void connection?.then((transport) => transport.close()).catch(() => {});
   sessionStorage.removeItem('term2-device');

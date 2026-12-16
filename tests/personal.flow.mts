@@ -88,6 +88,11 @@ for (const revoke of ['account', 'local'])
       assert.equal(await computer.evaluate((el) => getComputedStyle(el, '::before').width), '7px');
       await computer.click();
       await page.getByRole('menuitem', { name: 'Switch computers' }).click();
+      // Simulate a shell that already fired ready before browser.js loaded.
+      if (revoke === 'account')
+        await page.addInitScript(() => {
+          window.addEventListener('term2-remote-ready', (event) => event.stopImmediatePropagation());
+        });
       await page.getByRole('link', { name: 'Open' }).click();
       await waitForWorkspace();
       await message.fill('hello personal');
