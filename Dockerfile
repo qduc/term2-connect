@@ -1,6 +1,6 @@
 FROM node:24-bookworm AS build-ui
 WORKDIR /term2
-RUN git init && git fetch --depth 1 https://github.com/qduc/term2.git 0f1b05adb638734e1f340538a7144daf2b70f322 && git checkout --detach FETCH_HEAD
+RUN git init && git fetch --depth 1 https://github.com/qduc/term2.git 111bb1bb4bc50d5bf4837bdadf8254d1ceba284b && git checkout --detach FETCH_HEAD
 RUN npm install -g pnpm@11.7.0 && pnpm install --frozen-lockfile && pnpm build && node scripts/build-web.mjs
 WORKDIR /export
 COPY package.json ./
