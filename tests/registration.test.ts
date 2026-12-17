@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { platform } from '../src/platform.ts';
+import { platform, stunEndpoint } from '../src/platform.ts';
 import { ownerCode } from '../src/owner.ts';
 
 test('registration approval, single use, conflicts and live host mode', async (t) => {
@@ -18,7 +18,14 @@ test('registration approval, single use, conflicts and live host mode', async (t
   const origin = `http://127.0.0.1:${port}`;
   const bundle = join(dir, 'ui.json');
   writeFileSync(bundle, '[]');
-  const edge = await platform({ directory: join(dir, 'data'), origin, port, bundle });
+  const managed = 'https://connect.term2.dev';
+  const stun = stunEndpoint(managed, '');
+  assert.equal(stun, 'stun:stun.cloudflare.com:3478');
+  assert.equal(stunEndpoint(managed), stun);
+  assert.equal(stunEndpoint(managed, 'off'), undefined);
+  assert.equal(stunEndpoint(managed, 'stun:custom.example:3478'), 'stun:custom.example:3478');
+  assert.equal(stunEndpoint(origin), undefined);
+  const edge = await platform({ directory: join(dir, 'data'), origin, port, bundle, stun });
   t.after(async () => {
     await edge.close();
     rmSync(dir, { recursive: true, force: true });
@@ -64,14 +71,19 @@ test('registration approval, single use, conflicts and live host mode', async (t
       },
     });
   const current = host(true);
-  await once(current, 'message');
+  const [ready] = await once(current, 'message');
+  assert.deepEqual(JSON.parse(ready.toString()), { ready: true, stun });
+  assert.equal((await fetch(origin + '/connect/ice')).status, 401);
+  const ice = await fetch(origin + '/connect/ice', { headers: { cookie } });
+  assert.deepEqual(await ice.json(), { stun });
   const machines = async () => (await (await fetch(origin + '/me', { headers: { cookie } })).json()).machines;
   assert.equal((await machines())[0].accountAccess, true);
   const closed = once(current, 'close');
   current.close();
   await closed;
   const normal = host(false);
-  await once(normal, 'message');
+  const [manual] = await once(normal, 'message');
+  assert.deepEqual(JSON.parse(manual.toString()), { ready: true });
   assert.equal((await machines())[0].accountAccess, undefined);
   normal.close();
   const conflict = await start('laptop');

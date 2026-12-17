@@ -7,7 +7,7 @@ Term2-operated control plane required to self-host. No paid service is live yet.
 
 ### Personal server (matching Term2 preview required)
 
-**Using the hosted service?** Start with the [phone setup guide](https://qduc.github.io/term2/remote/connect/). Run `term2 --server`, opt in and confirm the matching code in your own GitHub account. Scan the account QR code on your phone or [open Term2 Connect](https://connect.term2.dev/account), sign in with the same account and choose **Open**. Keep the computer awake and the server running. Direct WebRTC connections may fail on restrictive networks; there's no TURN relay fallback.
+**Using the hosted service?** Start with the [phone setup guide](https://qduc.github.io/term2/remote/connect/). Run `term2 --server`, opt in and confirm the matching code in your own GitHub account. Scan the account QR code on your phone or [open Term2 Connect](https://connect.term2.dev/account), sign in with the same account and choose **Open**. Keep the computer awake and the server running. The hosted service uses Cloudflare STUN by default to discover public addresses. Cloudflare sees the source IP and port during discovery. Terminal traffic travels directly between devices. Direct WebRTC connections may fail on restrictive networks; there's no TURN relay fallback.
 
 **Using your own coordinator?**
 

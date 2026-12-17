@@ -15,6 +15,20 @@ the tagged revision at https://connect.term2.dev/healthz. Publish one tag at a
 time. Only the highest version is eligible. Never move or reuse a tag.
 A failed check can be rerun in Actions. A fix needs a new version.
 
+## Direct connections
+
+For `https://connect.term2.dev`, an unset or empty coordinator `STUN_URL`
+defaults to `stun:stun.cloudflare.com:3478`. A configured endpoint takes
+precedence. Set `STUN_URL=off` on the coordinator to disable this default.
+Other origins retain opt-in STUN. The host can override its endpoint locally.
+
+After rollout, reconnect the host and reload the browser. From a separate
+network, open the computer and send a message. Check WebRTC diagnostics for
+a connected candidate pair with traffic in both directions. A `srflx`
+candidate indicates that address discovery worked. If neither peer gathers
+one, check outbound UDP 3478 and any explicit STUN settings. A restrictive
+NAT or firewall can still prevent direct traffic after discovery.
+
 ## Operator setup
 
 This is the existing managed Docker Compose installation on vul2. Keep
