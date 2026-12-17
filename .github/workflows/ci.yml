@@ -110,7 +110,8 @@ jobs:
           for attempt in {1..40}; do
             if curl -fsS --max-time 8 https://connect.term2.dev/healthz |
               jq -e --arg sha "$GITHUB_SHA" '.ready == true and .revision == $sha' >/dev/null; then
-              curl -fsS --max-time 10 https://connect.term2.dev/account >/dev/null
+              curl -fsS --max-time 10 https://connect.term2.dev/account | grep -F 'id="diagnostics"' >/dev/null
+              curl -fsS --max-time 10 https://connect.term2.dev/diagnostics.js | grep -F 'function diagnose(' >/dev/null
               echo "Live on vul2: $GITHUB_REF_NAME ($GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi

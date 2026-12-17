@@ -83,6 +83,23 @@ async function refresh() {
         : '/connect/devices.html?machine=' + encodeURIComponent(m.id);
       open.textContent = 'Open';
       row.append(open);
+      if (m.accountAccess) {
+        const test = document.createElement('button');
+        test.className = 'test-link';
+        test.textContent = 'Test connection';
+        test.onclick = async () => {
+          test.disabled = true;
+          try {
+            const { diagnose } = await import('./diagnostics.js');
+            await diagnose(m.id);
+          } catch {
+            output.value = 'Could not start the connection test. Reload and try again.';
+          } finally {
+            test.disabled = false;
+          }
+        };
+        info.append(test);
+      }
     }
     remove.textContent = 'Remove';
     remove.onclick = async () => {

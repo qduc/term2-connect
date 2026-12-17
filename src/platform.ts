@@ -32,7 +32,7 @@ export async function platform(cfg: Config) {
   if ('fixture' in cfg && cfg.fixture && cfg.bind && cfg.bind !== '127.0.0.1')
     throw Error('Fixture must stay on loopback');
   const ui = loadUI(cfg.bundle);
-  for (const filename of ['account.html', 'account.js', 'account.css']) {
+  for (const filename of ['account.html', 'account.js', 'account.css', 'diagnostics.js']) {
     ui.set(filename.endsWith('html') ? '/account' : '/' + filename, {
       mime: filename.endsWith('html')
         ? 'text/html; charset=utf-8'
@@ -79,7 +79,12 @@ export async function platform(cfg: Config) {
           revision: /^[0-9a-f]{40}$/.test(revision ?? '') ? revision : undefined,
         });
       }
-      if (path === '/account' || path === '/account.js' || path === '/account.css') {
+      if (
+        path === '/account' ||
+        path === '/account.js' ||
+        path === '/diagnostics.js' ||
+        path === '/account.css'
+      ) {
         res.setHeader(
           'content-security-policy',
           "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"

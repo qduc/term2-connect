@@ -76,6 +76,32 @@ for (const revoke of ['account', 'local'])
         await local.getByRole('button', { name, exact: true }).click();
       await local.getByRole('heading', { name: 'New chat' }).waitFor();
       assert.match(app.output(), /Remote online/);
+      if (revoke === 'account') {
+        const testLink = page.getByRole('button', { name: 'Test connection' });
+        const dialog = page.getByRole('dialog');
+        const report = dialog.locator('pre');
+        await page.route(
+          '**/connect/ice',
+          (route) => route.fulfill({ status: 503, body: 'private fixture' }),
+          { times: 1 }
+        );
+        await testLink.click();
+        await dialog.getByText(/Settings HTTP 503/).waitFor();
+        assert.doesNotMatch(await report.innerText(), /private fixture/);
+        await dialog.getByRole('button', { name: 'Close' }).click();
+        await testLink.click();
+        await dialog.getByText(/Test complete/).waitFor({ timeout: 35000 });
+        const summary = await report.innerText();
+        assert.match(
+          summary,
+          /Offer verified[\s\S]*Computer[\s\S]*Browser[\s\S]*Answer sent[\s\S]*Data channel open/
+        );
+        assert.doesNotMatch(
+          summary,
+          /laptop|candidate:|fingerprint|private fixture|Settings HTTP|[0-9]+\.[0-9]+\.[0-9]+\.|::|[a-z0-9]{30}/i
+        );
+        await dialog.getByRole('button', { name: 'Close' }).click();
+      }
       await page.getByRole('link', { name: 'Open' }).click();
       const computer = page.getByRole('button', { name: 'laptop · Connected' });
       const message = page.getByRole('textbox', { name: 'Message' });

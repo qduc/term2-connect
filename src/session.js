@@ -26,21 +26,29 @@ export async function enroll(signal, code, exportable = false) {
   });
   return { ...enrolled, key: keys.privateKey };
 }
-export async function dial(d, signal, Peer, ended, stun) {
+export async function dial(d, signal, Peer, ended, stun, diagnostics) {
   const account = !d;
   const keys = account ? await crypto.subtle.generateKey(algorithm, false, ['sign', 'verify']) : null;
   const importHost = (value) => crypto.subtle.importKey('spki', decode(value), algorithm, false, ['verify']);
   let host = account ? null : await importHost(d.host);
-  const ws = signal(),
-    peer = new Peer({ iceServers: stun ? [{ urls: stun }] : [] });
+  const peer = new Peer({ iceServers: stun ? [{ urls: stun }] : [] });
+  let ws;
+  try {
+    ws = signal();
+  } catch (error) {
+    peer.close();
+    throw error;
+  }
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => stop(), 30000);
+    diagnostics?.observe(peer, ws);
+    const timeout = setTimeout(() => stop(false, '30s connection timeout'), 30000);
     let nonce,
       closed = false,
       transport;
-    function stop(revoked = false) {
+    function stop(revoked = false, reason = 'Signaling or negotiation failed') {
       if (closed) return;
       closed = true;
+      diagnostics?.end(reason);
       clearTimeout(timeout);
       transport?.end();
       ws.close();
@@ -48,12 +56,12 @@ export async function dial(d, signal, Peer, ended, stun) {
       reject(Error('Connection closed'));
       ended(revoked);
     }
-    ws.onclose = (e) => stop(e.code === 4003 || e.code === 4004);
+    ws.onclose = (e) => stop(e.code === 4003 || e.code === 4004, 'Signaling closed (' + e.code + ')');
     peer.onconnectionstatechange = () => {
-      if (peer.connectionState === 'failed') stop();
+      if (peer.connectionState === 'failed') stop(false, 'Peer connection failed');
     };
     peer.ondatachannel = ({ channel }) => {
-      channel.onclose = () => stop();
+      channel.onclose = () => stop(false, 'Data channel closed');
       transport = client(channel);
       const ready = () => {
         clearTimeout(timeout);
@@ -66,6 +74,7 @@ export async function dial(d, signal, Peer, ended, stun) {
       try {
         const m = JSON.parse(e.data);
         if (m.type === 'challenge' && !nonce) {
+          diagnostics?.step('Challenge received');
           nonce = m.nonce;
           if (account) {
             if (!m.accountCode) return stop();
@@ -89,6 +98,7 @@ export async function dial(d, signal, Peer, ended, stun) {
               proof: await sign(d.key, 'join', d.name, id, nonce),
             })
           );
+          diagnostics?.step('Join sent');
           return;
         }
         if (
@@ -101,6 +111,7 @@ export async function dial(d, signal, Peer, ended, stun) {
           ))
         )
           return stop();
+        diagnostics?.offer(m.sdp);
         const gathered = new Promise(
           (resolve) =>
             (peer.onicecandidate = (e) => {
@@ -108,10 +119,12 @@ export async function dial(d, signal, Peer, ended, stun) {
             })
         );
         await peer.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+        diagnostics?.step('Offer accepted');
         await peer.setLocalDescription(await peer.createAnswer());
         // Send the candidates we have even if another interface has stalled.
         const grace = AbortSignal.timeout(3000);
         await Promise.race([gathered, new Promise((resolve) => grace.addEventListener('abort', resolve))]);
+        if (closed) return;
         const sdp = peer.localDescription.sdp;
         ws.send(
           JSON.stringify({
@@ -120,6 +133,7 @@ export async function dial(d, signal, Peer, ended, stun) {
             proof: await sign(d.key, 'answer', d.name, id, nonce, m.sdp, sdp),
           })
         );
+        diagnostics?.answered(sdp);
       } catch {
         stop();
       }
