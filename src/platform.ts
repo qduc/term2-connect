@@ -18,10 +18,17 @@ type Config = ((IdentityConfig & { databaseUrl: string }) | { origin: string; di
 };
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 type Admission = { machine: string; session?: string; expires?: number };
+// Compose can supply an empty string for an unset STUN_URL.
+export function stunEndpoint(origin: string, configured?: string) {
+  if (configured === 'off') return undefined;
+  return configured || (origin === 'https://connect.term2.dev' ? 'stun:stun.cloudflare.com:3478' : undefined);
+}
+
 export async function platform(cfg: Config) {
   const { origin } = cfg;
   const address = new URL(origin).host;
-  if (cfg.stun && !/^stun:[a-zA-Z0-9.-]+:\d{1,5}$/.test(cfg.stun)) throw Error('Invalid STUN endpoint');
+  const stun = stunEndpoint(origin, cfg.stun);
+  if (stun && !/^stun:[a-zA-Z0-9.-]+:\d{1,5}$/.test(stun)) throw Error('Invalid STUN endpoint');
   if ('fixture' in cfg && cfg.fixture && cfg.bind && cfg.bind !== '127.0.0.1')
     throw Error('Fixture must stay on loopback');
   const ui = loadUI(cfg.bundle);
@@ -138,7 +145,7 @@ export async function platform(cfg: Config) {
           })),
         });
       }
-      if (req.method === 'GET' && path === '/connect/ice') return reply(200, { stun: cfg.stun });
+      if (req.method === 'GET' && path === '/connect/ice') return reply(200, { stun });
       if (req.method === 'GET' && path === '/connect') {
         res.writeHead(302, { location: '/account' }).end();
         return true;
@@ -232,7 +239,7 @@ export async function platform(cfg: Config) {
     let route = routes.get(machine);
     if (!route && admission.session) return ws.close(4002);
     if (!route) {
-      route = slot(cfg.stun);
+      route = slot(stun);
       routes.set(machine, route);
     }
     sessions.set(ws, admission);
