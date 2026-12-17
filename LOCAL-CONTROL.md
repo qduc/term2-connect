@@ -137,6 +137,20 @@ ephemeral key and signs join and answer on the same socket. Closing it destroys
 the grant and peer, not the agent. A reconnect starts with fresh authorization.
 Manual hosts never send that challenge field or accept this combined sequence.
 
+For online account hosts, **Test connection** on the account page starts
+one disposable attachment using the same signed exchange as **Open**.
+The test closes the channel without sending any application requests.
+The browser displays timings, candidate types and protocols from the signed
+offer and answer, connection states, numeric error codes and sampled ICE
+check counts. The report stays in memory until the dialog closes. Only
+**Copy report** writes it to the clipboard. Never include raw descriptions,
+addresses, keys, identifiers or free-form exception messages in the report.
+
+**Answer sent** records a browser send, with no acknowledgement from the host.
+A `srflx` candidate on each side shows that both discovered mapped addresses.
+Repeated ICE checks without replies suggest a blocked path but cannot identify
+a specific firewall or prove that the host received the answer.
+
 Both peers send their current description after ICE gathering completes or three
 seconds, whichever comes first. With STUN enabled, some interfaces returned
 usable candidates immediately while another held the completion event past the

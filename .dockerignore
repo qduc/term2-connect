@@ -9,6 +9,7 @@ public/*
 !public/devices.html
 !public/bootstrap.js
 !public/browser.js
+!public/diagnostics.js
 !src/
 src/*
 !src/cloud.ts
