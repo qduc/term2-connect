@@ -195,12 +195,15 @@ test(
           await page.screenshot({ path: process.env.TERM2_TEST_MENU_SHOT });
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => document.activeElement?.textContent?.includes('laptop'));
-        // Include the final snapshot and acknowledgments in the byte count.
+        // Include the final snapshot, acknowledgments and the one-second
+        // session list batch before charging the next turn.
         const settle = async () => {
-          for (let i = 0; i < 16; i++) {
+          let quiet = 0;
+          for (let i = 0; i < 24; i++) {
             const last = encrypted;
             await page.waitForTimeout(350);
-            if (encrypted === last) return;
+            quiet = encrypted === last ? quiet + 1 : 0;
+            if (quiet >= 3) return;
           }
           throw Error('Relay stayed busy');
         };

@@ -333,7 +333,7 @@ function client(channel, cache) {
             path: url.pathname + url.search,
             body,
             resume: replay?.hint,
-            accept: compact ? 'deflate-v1' : undefined,
+            accept: compact ? 'deflate-v2' : undefined,
           },
           () => {
             if (!pending.has(id) || closed) return false;

@@ -1,11 +1,11 @@
-import { pack, replay } from './pack.ts';
+import { pack, relayEvents, replay } from './pack.ts';
 import { history } from './compact.js';
 import { link } from './link.js';
 import { permit, type RequestFrame } from './routes.ts';
 
 // Never forward HTTP credentials, redirects, or arbitrary URLs. One credit per response
 // chunk: an unread SSE response must neither grow without limit nor block other streams.
-export function bridge(channel: import('./channel.js').OrderedChannel, origin: string) {
+export function bridge(channel: import('./channel.js').OrderedChannel, origin: string, relayed = false) {
   type Transfer = { controller: AbortController; resume?: () => void };
   const active = new Map<number, Transfer>();
   let last = 0;
@@ -56,10 +56,11 @@ export function bridge(channel: import('./channel.js').OrderedChannel, origin: s
       const headers = Object.fromEntries(
         [...response.headers].filter(([key]) => key === 'content-type' || key.startsWith('x-term2-'))
       );
-      if (headers['content-type']?.includes('text/event-stream')) clearTimeout(timeout);
+      const events = headers['content-type']?.includes('text/event-stream');
+      if (events) clearTimeout(timeout);
       await wire.send({ type: 'head', id, status: response.status, headers });
       if (response.body) {
-        const compact = req.accept === 'deflate-v1' && id <= 0xffffffff;
+        const compact = req.accept === 'deflate-v2' && id <= 0xffffffff;
         const decoder = new TextDecoder();
         let dictionary = new Uint8Array();
         async function chunk(bytes: Uint8Array, final = false, cached = false) {
@@ -92,13 +93,15 @@ export function bridge(channel: import('./channel.js').OrderedChannel, origin: s
           }
         }
         const hint =
-          compact &&
-          req.method === 'GET' &&
-          headers['content-type']?.includes('text/event-stream') &&
-          /[?&]after=\d+(&|$)/.test(req.path)
+          compact && req.method === 'GET' && events && /[?&]after=\d+(&|$)/.test(req.path)
             ? req.resume
             : undefined;
-        for await (const bytes of replay(response.body, hint)) {
+        // The session list also changes repeatedly while a message streams.
+        // It can refresh less often than the conversation itself.
+        const list = req.path.split('?')[0] === '/api/agent/sessions/events';
+        const body =
+          relayed && events && compact ? relayEvents(response.body, list ? 1000 : 350) : response.body;
+        for await (const bytes of replay(body, hint)) {
           if ('cached' in bytes) {
             await chunk(bytes.cached, false, true);
             continue;

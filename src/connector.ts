@@ -42,7 +42,7 @@ process.once(
       function activate(channel: OrderedChannel) {
         if (stopped) return channel.close();
         clearTimeout(deadline);
-        bridge(channel, host.origin);
+        bridge(channel, host.origin, path !== 'direct');
         process.send?.({ type: 'active' });
       }
       function verified(signature: string, ...parts: string[]) {

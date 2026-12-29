@@ -3,6 +3,52 @@ import { createHash } from 'node:crypto';
 import type { RequestFrame } from './routes.ts';
 import { INITIAL, MAX_PREFIX } from './resume.js';
 
+// A token at a time would spend a full encrypted record, ACK and credit on
+// each few bytes. Forward the first event immediately after quiet, then group
+// adjacent reads for a short interval. Never parse, drop or rewrite SSE events.
+export async function* relayEvents(body: ReadableStream<Uint8Array>, interval: number) {
+  const reader = body.getReader();
+  let pending: ReturnType<typeof reader.read> | undefined;
+  let deadline = 0;
+  try {
+    for (;;) {
+      const first = await (pending ?? reader.read());
+      pending = undefined;
+      if (first.done) return;
+      const parts = [first.value];
+      let size = first.value.length;
+      const wait = deadline - performance.now();
+      if (wait > 0 && size < 65536) {
+        let timer: NodeJS.Timeout;
+        const flush = new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, wait);
+        });
+        try {
+          while (parts.length < 256 && size < 65536 && performance.now() < deadline) {
+            // Keep one outstanding read if the timer wins. The next credit
+            // consumes it, even if it arrived while the browser was busy.
+            pending = reader.read();
+            // If the upstream failed, deliver the prefix already read. The
+            // next iteration awaits the original rejection and propagates it.
+            const next = await Promise.race([pending, flush]).catch(() => undefined);
+            if (!next || next.done || size + next.value.length > 65536) break;
+            pending = undefined;
+            parts.push(next.value);
+            size += next.value.length;
+          }
+        } finally {
+          clearTimeout(timer!);
+        }
+      }
+      deadline = performance.now() + interval;
+      yield parts.length === 1 ? first.value : Buffer.concat(parts, size);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 // Inspect only the first snapshot of a cursor replay. On a changed, short or
 // fragmented opening, preserve each byte and fall back to regular delivery.
 export async function* replay(body: AsyncIterable<Uint8Array>, hint: RequestFrame['resume']) {

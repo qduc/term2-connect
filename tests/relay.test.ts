@@ -3,10 +3,11 @@ import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket, WebSocketServer } from 'ws';
 import { Registry, token } from '../src/access.ts';
 import { fallbacks, type Path } from '../src/fallback.ts';
@@ -51,6 +52,7 @@ test(
       posts = 0,
       bytes = 0;
     let markClosed!: () => void;
+    let live!: ServerResponse;
     const closed = new Promise<void>((resolve) => {
       markClosed = resolve;
     });
@@ -59,6 +61,7 @@ test(
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         if (body) res.end(body);
         else {
+          live = res;
           res.on('close', markClosed);
           res.write(INITIAL);
         }
@@ -136,6 +139,27 @@ test(
     const stream = await client.request(new Request(url + '&after=4'));
     const reader = stream.body.getReader();
     assert.equal(new TextDecoder().decode((await reader.read()).value), INITIAL);
+    // Real incremental SSE writes while the HTTP response stays open.
+    // Require complete ordered bytes with fewer round trips than events.
+    const events = Array.from({ length: 36 }, (_, i) => `event: live\ndata: ${i}-${canary}🌐\n\n`);
+    const emit = (async () => {
+      for (const event of events) {
+        live.write(event);
+        await delay(12);
+      }
+    })();
+    const expected = Buffer.from(events.join(''));
+    const pieces: Buffer[] = [];
+    let received = 0;
+    while (received < expected.length) {
+      const read = await reader.read();
+      assert.ok(!read.done && read.value.byteLength);
+      pieces.push(Buffer.from(read.value));
+      received += read.value.byteLength;
+    }
+    await emit;
+    assert.ok(Buffer.concat(pieces).equals(expected));
+    assert.ok(pieces.length < events.length / 2);
     // The random part alone exceeds the 512 KiB burst. It must slow down
     // without losing records, replaying the write, or terminating the SSE.
     const result = await client.request(
@@ -148,6 +172,15 @@ test(
     assert.equal(posts, 1);
     await reader.cancel();
     await closed;
+    // A later read failure must not erase an event already in a batch.
+    const interrupted = (await client.request(new Request(url))).body.getReader();
+    assert.equal(new TextDecoder().decode((await interrupted.read()).value), INITIAL);
+    const tail = `event: live\ndata: ${canary}🌐\n\n`;
+    live.write(tail);
+    const disconnect = delay(40).then(() => live.destroy());
+    assert.equal(new TextDecoder().decode((await interrupted.read()).value), tail);
+    await disconnect;
+    await assert.rejects(interrupted.read(), /Upstream interrupted/);
     assert.equal((await client.request(new Request(origin + '/api/term2/credentials'))).status, 403);
     // A duplicated ciphertext must close the attachment before another
     // operation can be admitted. Relay delivery is strictly ordered.

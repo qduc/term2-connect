@@ -1,9 +1,13 @@
-// One private 256 KiB history per response. Never mix requests, credentials,
-// directions or attachments. Chunks need no alignment with SSE events or UTF-8.
+// Keep the latest 32 KiB for DEFLATE. When the history fills, small updates
+// rotate only that tail so a long run of tokens cannot evict a large snapshot
+// from the copy table. Larger chunks advance the whole window. Encoder and
+// decoder use the same chunk boundaries and never share state across streams.
 export function history(previous, chunk) {
   const next = new Uint8Array(Math.min(256 * 1024, previous.length + chunk.length));
   const keep = Math.max(0, next.length - chunk.length);
-  if (keep) next.set(previous.subarray(-keep));
+  const held = chunk.length < 8192 && next.length === 256 * 1024 ? 224 * 1024 : 0;
+  if (held) next.set(previous.subarray(0, held));
+  if (keep > held) next.set(previous.subarray(held - keep), held);
   next.set(chunk.subarray(-next.length), keep);
   return next;
 }

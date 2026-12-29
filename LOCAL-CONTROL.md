@@ -75,14 +75,27 @@ UTF-8 `chunk` frames, and `end` or `error` terminates the response. `pull` ackno
 consumer capacity per stream. `cancel` aborts the corresponding upstream fetch, not
 an admitted agent turn. The byte transport's ACKs are not application confirmation.
 
-A browser with raw DEFLATE support requests `deflate-v1`. Older clients and hosts
+A browser with raw DEFLATE support requests `deflate-v2`. Older clients and hosts
 continue using the text format. A binary chunk starts with a type byte (1 for compressed
 bytes, 2 for a compressed copy table and literals), then the request ID and original
 length as unsigned big-endian 32-bit words. The maximum expanded chunk is 64 KiB.
-`src/pack.ts` refers to long repeats within the previous 256 KiB of that response.
+`src/pack.ts` refers to long repeats within a 256 KiB history of that response.
+When full, chunks below 8 KiB advance only its 32 KiB DEFLATE tail. This keeps
+older snapshot bytes available across many small token updates. Larger chunks
+advance the whole history. Peers must agree on the history rule before sending
+copy references.
 `src/compact.js` reconstructs the DEFLATE dictionary locally and checks sizes and copy
 ranges before granting another credit. Requests, streams and directions never share
 compression history. Compression still exposes length changes to a traffic observer.
+
+Only compact SSE responses on a relay combine adjacent reads. After a quiet
+period the first bytes go out immediately. During a burst the host groups up
+to 256 reads or 64 KiB for at most 350 ms on the conversation stream and
+one second on the session list. It retains at most one read beyond a batch.
+Events stay byte-for-byte ordered, including a buffered prefix received before
+the upstream fails. Aborting the HTTP request cancels the underlying read.
+This reduces the number of encrypted records, acknowledgements and credits
+needed for a streamed response. Direct WebRTC and finite responses bypass it.
 
 For a direct-wire-v2 session stream, `src/resume.js` retains one snapshot up to
 512 KiB in page memory. Only the matching path, parameters and cursor can offer its

@@ -59,6 +59,9 @@ timeout "$deadline" unshare -Urnpf --mount-proc --kill-child bash --norc -euo pi
     "${gw[@]}" ip addr add "$private.1/24" dev lan
     "${gw[@]}" ip link set lan up
     "${endpoint[@]}" ip link set lo up
+    # This fixture models IPv4 NAT. Late activation of a tentative IPv6
+    # link-local address can interrupt the first Chromium TLS navigation.
+    "${endpoint[@]}" ip link set dev eth0 addrgenmode none
     "${endpoint[@]}" ip addr add "$private.2/24" dev eth0
     "${endpoint[@]}" ip link set eth0 up
     "${endpoint[@]}" ip route add default via "$private.1"
