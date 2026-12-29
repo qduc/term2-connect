@@ -30,9 +30,10 @@ the loopback port. Set `CONNECT_ORIGIN=https://connect.your-domain.example` in t
 Host and Origin headers and WebSocket upgrades, and route both `/host` and `/connect/signal`.
 Keep port 8790 private. Never expose the Term2 web or daemon listeners. Optional `STUN_URL`
 accepts `stun:hostname:port`; supply your own on both the coordinator and host if needed.
-There is no TURN fallback. Use a dedicated browser origin, and only trust the coordinator
-operator with the browser code and initial pairing metadata. Do not use untrusted shared
-machines for the loopback setup.
+Manual pairing uses direct WebRTC. Compatible personal servers can also use the
+[optional account fallbacks](#optional-account-fallbacks). Use a dedicated browser
+origin. Only trust an operator who can both deliver the browser code and admit your
+account. Do not use untrusted shared machines for the loopback setup.
 
 **Without Docker:** install Node 24 and `npm ci --include=dev`. With a trusted Term2 build
 as described in README.md, use `npm run export:ui`, `npm run self-host`, then run
@@ -40,6 +41,42 @@ as described in README.md, use `npm run export:ui`, `npm run self-host`, then ru
 `~/.term2-coordinator/`. Override with `CONNECT_DATA` (private owner-only directory),
 `CONNECT_UI` (trusted exported JSON), `PORT` and `CONNECT_ORIGIN`. Use the same data
 directory for the server and administrative commands.
+
+### Optional account fallbacks
+
+Use a compatible personal server enrolled with `term2 --login-connect` or the
+interactive registration in `term2 --server`. The manual device flow in section 2
+remains direct-only. Both Compose files pass the following settings to their
+coordinator. Leave them unset for direct WebRTC only.
+
+| Setting | Effect |
+| --- | --- |
+| `CONNECT_RELAY=1` | Permit encrypted WebSocket fallback on the existing HTTPS origin. The source checkout needs `npm run build:relay` after installing dev dependencies. The Docker build includes this asset. |
+| `TURN_URLS` | One to eight comma-separated endpoints. Examples are `turn:relay.example.org:3478?transport=udp`, `turn:relay.example.org:3478?transport=tcp` and `turns:relay.example.org:443?transport=tcp`. |
+| `TURN_SECRET_FILE` | Path **inside the coordinator** to a read-only file with the TURN REST shared secret, at least 32 bytes after trimming. Set both TURN settings together. |
+
+Provision your own TURN service. Use a high-entropy randomly generated secret
+and share it only with the coordinator and TURN service. With Compose, add a
+private secret mount in a local override for `connect` (or `edge` for the managed
+stack). The path setting alone does not mount a file. Keep clocks synchronized.
+The STUN profile does not allocate TURN relays. TURN credentials can be used
+outside the page during their validity period. Enforce destination restrictions,
+aggregate bandwidth and allocation limits at TURN, including blocking access to
+internal services. Give relay listeners a separate address from an HTTPS listener
+when both need TCP 443.
+
+The browser tries direct, then configured TURN, then enabled WebSocket. WebSocket
+needs a working HTTPS upgrade and a proxy that preserves long-lived connections.
+There is no guaranteed path through every network. A compatible personal server
+can opt out with `TERM2_CONNECT_DIRECT_ONLY=1` in its environment. A matching web
+UI shows the selected path in the computer menu. Older pinned UI builds may only
+show connection status. Use **Test connection** on the account page to inspect
+negotiation without starting a chat.
+
+Read [transport limits and recovery](LOCAL-CONTROL.md#account-connection-paths)
+before enabling either relay. Plan for the entire encrypted conversation to cross
+the selected relay while direct connectivity is unavailable. The coordinator can
+see timing and sizes. It must be trusted to deliver the browser code.
 
 ## 2. Attach a development host
 

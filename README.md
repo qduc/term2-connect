@@ -1,15 +1,15 @@
 # Term2 Connect — Remote Control preview
 
 **Run your own coordinator or use a managed one.** Both use the same browser client,
-WebRTC transport, host authorization and Term2 runtime. You provide the development
+direct-first transport, host authorization and Term2 runtime. You provide the development
 machine and its AI provider. There is no subscription check, external login or
 Term2-operated control plane required to self-host. No paid service is live yet.
 
 ### Personal server (matching Term2 preview required)
 
-**Using the hosted service?** Start with the [phone setup guide](https://qduc.github.io/term2/remote/connect/). Run `term2 --server`, opt in and confirm the matching code in your own GitHub account. Scan the account QR code on your phone or [open Term2 Connect](https://connect.term2.dev/account), sign in with the same account and choose **Open**. Keep the computer awake and the server running. The hosted service uses Cloudflare STUN by default to discover public addresses. Cloudflare sees the source IP and port during discovery. Terminal traffic travels directly between devices. Direct WebRTC connections may fail on restrictive networks; there's no TURN relay fallback.
+**Using the hosted service?** Start with the [phone setup guide](https://qduc.github.io/term2/remote/connect/). Run `term2 --server`, opt in and confirm the matching code in your own GitHub account. Scan the account QR code on your phone or [open Term2 Connect](https://connect.term2.dev/account), sign in with the same account and choose **Open**. Keep the computer awake and the server running. The hosted service uses Cloudflare STUN by default to discover public addresses. Cloudflare sees the source IP and port during discovery. The browser tries direct WebRTC first. This checkout also supports optional encrypted fallbacks for compatible personal servers. Availability depends on the deployed coordinator. Use **Test connection** on the account page to see which path works.
 
-**Using your own coordinator?**
+**Using your own coordinator?** See [optional account fallbacks](SELF-HOST.md#optional-account-fallbacks) to enable a separately operated TURN service or bounded WebSocket forwarding. Both default to off. Set `TERM2_CONNECT_DIRECT_ONLY=1` on a personal server to require a direct connection.
 
 With this coordinator and a Term2 build that lists `--login-connect` in its help,
 configure a provider and workspace locally, then on the computer to control:
@@ -48,7 +48,7 @@ in one private volume. The first build downloads packages and Term2 sources. No 
 image, domain, OAuth application, payment or managed database is required. The default
 port is **loopback only**; never forward plain HTTP onto a public network.
 
-Run the packaged Term2 web client over a signed WebRTC connection, with a separate
+Run the packaged Term2 web client over an authenticated connection, with a separate
 connector process per device. The existing Term2 daemon owns sessions, approvals,
 provider access and work. The coordinator, connectors and machines in this preview
 belong to **one trusted local OS user** in local mode. The separate **account mode**
@@ -98,7 +98,8 @@ Then use `enable` or `pair` below. Use the returned port **8790** for the browse
 repository. Both files are deliberately created exclusively, not overwritten. Use
 `CONNECT_UI` on the edge and `CONNECT_TOKEN_FILE` on both processes for alternative
 paths. To run the edge from a minimal directory, copy `package.json`, `public/`,
-`src/{edge,rendezvous,shell}.ts`, `src/{channel,link,session}.js` and the exported UI,
+`src/{edge,rendezvous,shell}.ts`, the shared browser modules listed by
+`browserServer` in `src/shell.ts` and the exported UI,
 install the pinned `ws` dependency and provision the link secret separately. This is
 not a public deployment recipe.
 
@@ -204,6 +205,37 @@ test-pipe reset is expected; recovery requires a fresh connection and a complete
 
 See [the trust and transport contract](LOCAL-CONTROL.md) for limitations and the work
 required before separating the cloud coordinator from the host.
+
+## Offline two-router lab
+
+Use a sibling Term2 build with account fallback support and a current browser UI.
+The older Term2 revision pinned for CI exercises direct compatibility only.
+The lab runs the packaged host with a scripted provider and an unmodified
+Chromium browser behind two independent Linux NAT routers. A fifth namespace
+holds the coordinator, a throwaway TLS certificate, and a local Pion STUN/TURN
+server. The lab WAN has no physical interface or default route. Changes to
+forwarding, filtering and delay exist only inside these namespaces.
+
+Linux needs unprivileged user and network namespaces, Bash, util-linux, iproute2
+including `tc` with netem, iptables with conntrack, OpenSSL, Go 1.23+ and the
+Playwright Chromium installation. After the normal sibling and Node setup,
+`npm run setup:network` prepares and verifies the Go modules under `node_modules`.
+It may download dependencies on a fresh machine. A populated local Go cache also
+works. The test itself disables Go downloads.
+
+| Command | Evidence |
+| --- | --- |
+| `npm run test:network` | Direct across two NATs, destination-dependent ports forcing TURN/UDP, TCP-only TURN, HTTPS/WSS only, interruption during a write, cursor recovery and switching back to direct. |
+| `TERM2_TEST_SOAK=1 npm run test:network` | Measure idle bytes and wait for a scheduled direct retry without an online event. |
+| `TERM2_TEST_SOAK=turn npm run test:network` | Also keep TURN active past the ten-minute credential lifetime and send another turn. |
+| `npm run test:relay` | Separate browser test of diagnostics, discovery failure, coordinator restart, reload, and revocation with direct signaling refused. |
+
+The routers add 28 ms to the peer round trip. The test logs byte counts and timings,
+never prompts or negotiated descriptions. `Traffic` counts browser-side binary
+WebSocket payloads in both directions. The packet counters also include headers,
+TLS, static assets, signaling and network retries. Treat these as separate
+measurements. These scenarios do not reproduce a particular enterprise proxy,
+carrier or cloud browser policy.
 
 ## Original direct path experiment
 

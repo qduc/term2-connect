@@ -9,15 +9,17 @@ import { digest, secret } from './database.ts';
 import { keepAlive, loadUI, slot } from './rendezvous.ts';
 import { browserServer } from './shell.ts';
 import { registration } from './registration.ts';
+import { fallbacks, type Fallback, type Path } from './fallback.ts';
 
-type Config = ((IdentityConfig & { databaseUrl: string }) | { origin: string; directory: string }) & {
-  bundle: string;
-  port: number;
-  bind?: string;
-  stun?: string;
-};
+type Config = ((IdentityConfig & { databaseUrl: string }) | { origin: string; directory: string }) &
+  Fallback & {
+    bundle: string;
+    port: number;
+    bind?: string;
+    stun?: string;
+  };
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
-type Admission = { machine: string; session?: string; expires?: number };
+type Admission = { machine: string; session?: string; expires?: number; path?: Path };
 // Compose can supply an empty string for an unset STUN_URL.
 export function stunEndpoint(origin: string, configured?: string) {
   if (configured === 'off') return undefined;
@@ -26,12 +28,19 @@ export function stunEndpoint(origin: string, configured?: string) {
 
 export async function platform(cfg: Config) {
   const { origin } = cfg;
+  const fallback = fallbacks(cfg);
   const address = new URL(origin).host;
   const stun = stunEndpoint(origin, cfg.stun);
   if (stun && !/^stun:[a-zA-Z0-9.-]+:\d{1,5}$/.test(stun)) throw Error('Invalid STUN endpoint');
   if ('fixture' in cfg && cfg.fixture && cfg.bind && cfg.bind !== '127.0.0.1')
     throw Error('Fixture must stay on loopback');
   const ui = loadUI(cfg.bundle);
+  if (cfg.relay) {
+    ui.set('/connect/relay.js', {
+      mime: 'text/javascript',
+      data: readFileSync(new URL('../dist/browser/relay.js', import.meta.url)),
+    });
+  }
   for (const filename of ['account.html', 'account.js', 'account.css', 'diagnostics.js']) {
     ui.set(filename.endsWith('html') ? '/account' : '/' + filename, {
       mime: filename.endsWith('html')
@@ -49,6 +58,11 @@ export async function platform(cfg: Config) {
     'directory' in cfg ? (await import('./owner.ts')).owner(cfg.directory, origin) : await managed(cfg);
   const registrations = registration(auth);
   const accountHosts = new Map<string, WebSocket>();
+  const capable = new WeakSet<WebSocket>();
+  function paths(machine: string) {
+    const host = accountHosts.get(machine);
+    return host && host.readyState === 1 && capable.has(host) ? fallback.paths : [];
+  }
   // Bound allocations globally for the single-host beta; do not trust forwarded IPs.
   let resetAt = Date.now() + 60000,
     starts = 0,
@@ -144,6 +158,7 @@ export async function platform(cfg: Config) {
           machines: rows.map((m) => ({
             ...m,
             online: !!routes.get(m.id)?.online(),
+            ...(paths(m.id).length ? { paths: paths(m.id) } : {}),
             ...(routes.get(m.id)?.online() && accountHosts.get(m.id)?.readyState === 1
               ? { accountAccess: true }
               : {}),
@@ -214,8 +229,10 @@ export async function platform(cfg: Config) {
     if (url.pathname !== '/connect/signal' || !uuid.test(machine)) return;
     const session = await auth.identify(req);
     if (!session) return;
+    const path = url.searchParams.get('path') ?? 'direct';
+    if (path !== 'direct' && path !== 'turn' && path !== 'websocket') return;
     if (await auth.owns(session.owner, machine))
-      return { machine, session: session.hash, expires: session.expires };
+      return { machine, session: session.hash, expires: session.expires, path };
   }
   const sockets = new WebSocketServer({
     server,
@@ -230,6 +247,7 @@ export async function platform(cfg: Config) {
           // Another owner's logout/removal also advances the global generation.
           // Discard the stale decision, but let valid hosts re-authorize.
           if (before !== generation) return done(false, 503);
+          if (sockets.clients.size >= 256) return done(false, 429);
           admissions.set(req, a);
           done(true);
         },
@@ -241,17 +259,21 @@ export async function platform(cfg: Config) {
   sockets.on('connection', (ws, req) => {
     const admission = admissions.get(req)!;
     const { machine, expires } = admission;
+    if (admission.path && admission.path !== 'direct' && !paths(machine).includes(admission.path))
+      return ws.close(4002);
     let route = routes.get(machine);
     if (!route && admission.session) return ws.close(4002);
     if (!route) {
-      route = slot(stun);
+      route = slot(stun, fallback.machine(machine));
       routes.set(machine, route);
     }
     sessions.set(ws, admission);
     const timer = expires ? setTimeout(() => ws.terminate(), Math.max(0, expires - Date.now())) : undefined;
-    if (!admission.session && !route.online() && req.headers['x-term2-account-access'] === '1')
+    if (!admission.session && !route.online() && req.headers['x-term2-account-access'] === '1') {
       accountHosts.set(machine, ws);
-    route.attach(ws, !admission.session, accountHosts.has(machine));
+      if (req.headers['x-term2-fallback'] === '1') capable.add(ws);
+    }
+    route.attach(ws, !admission.session, accountHosts.has(machine), admission.path);
     ws.once('close', () => {
       clearTimeout(timer);
       sessions.delete(ws);

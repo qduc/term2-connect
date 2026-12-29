@@ -7,12 +7,19 @@ COPY package.json ./
 COPY src/export-ui.ts src/ui.ts ./src/
 RUN node src/export-ui.ts
 
+FROM node:24-bookworm-slim AS build-relay
+WORKDIR /app
+COPY package*.json ./
+COPY src/relay.js src/channel.js ./src/
+RUN npm ci --include=dev --ignore-scripts --no-audit --no-fund && npm run build:relay
+
 FROM node:24-bookworm-slim AS base
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund && npm cache clean --force
 COPY src/ src/
 COPY public/ public/
+COPY --from=build-relay /app/dist/browser/relay.js ./dist/browser/relay.js
 COPY migrations/ migrations/
 ENV NODE_ENV=production BIND=0.0.0.0 PORT=8790 CONNECT_UI=/app/ui.json
 USER node

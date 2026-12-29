@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { platform } from './platform.ts';
+import { fromEnvironment } from './fallback.ts';
 import { ownerCode, resetSessions } from './owner.ts';
 
 process.umask(0o077);
@@ -16,6 +17,7 @@ if (command === 'owner-code') {
   const port = Number(process.env.PORT ?? 8790);
   const origin = process.env.CONNECT_ORIGIN ?? `http://127.0.0.1:${port}`;
   const app = await platform({
+    ...fromEnvironment(),
     directory,
     origin,
     port,

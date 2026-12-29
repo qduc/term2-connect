@@ -1,66 +1,120 @@
-import rtc from '@roamhq/wrtc';
-import { LABEL } from './channel.js';
+import { describe } from './ice.js';
+import { LABEL, type OrderedChannel } from './channel.js';
+import { fields } from './binding.js';
 import { bridge } from './bridge.ts';
 import { Registry, signed, valid } from './access.ts';
 
-// Only this child loads the native binding. The coordinator owns its IPC lifetime;
-// closing either signaling endpoint tears down this attachment, never the daemon.
-const stun = process.env.STUN_URL;
-if (stun && !/^stun:[a-zA-Z0-9.-]+:\d{1,5}$/.test(stun)) throw Error('Invalid STUN endpoint');
-const pc = new rtc.RTCPeerConnection({ iceServers: stun ? [{ urls: stun }] : [] });
-const channel = pc.createDataChannel(LABEL, { ordered: true });
+type Join = {
+  directory: string;
+  name: string;
+  id: string;
+  nonce: string;
+  proof: string;
+  path?: 'direct' | 'turn' | 'websocket';
+  recipient?: string;
+  turn?: RTCIceServer;
+};
+
+// Only this child loads native WebRTC. Signaling owns the lifetime of the
+// attachment, including the HPKE keys and any active loopback requests.
 const deadline = setTimeout(stop, 30000);
-let phase = 'start';
+let stopped = false;
+let disconnect: (() => void) | undefined;
 function stop() {
-  if (phase === 'closed') return;
-  phase = 'closed';
+  if (stopped) return;
+  stopped = true;
   clearTimeout(deadline);
-  pc.close();
+  disconnect?.();
   if (process.connected) process.disconnect?.();
 }
 process.on('disconnect', stop);
-channel.onclose = stop;
-pc.onconnectionstatechange = () => {
-  if (['failed', 'closed'].includes(pc.connectionState)) stop();
-};
-process.once('message', async ({ directory, name, id, nonce, proof }: Record<string, string>) => {
-  try {
-    const registry = new Registry(directory);
-    const device = registry.device(name, id);
-    if (!valid(device.key, proof, 'join', name, id, nonce)) return stop();
-    const host = registry.get(name);
-    const gathered = new Promise<void>(
-      (resolve) =>
-        (pc.onicecandidate = (e) => {
-          if (!e.candidate) resolve();
-        })
-    );
-    await pc.setLocalDescription(await pc.createOffer());
-    // Unreachable interfaces can keep gathering long after other interfaces
-    // returned usable candidates. Leave time for the answer and ICE checks.
-    const grace = AbortSignal.timeout(3000);
-    await Promise.race([gathered, new Promise((resolve) => grace.addEventListener('abort', resolve))]);
-    const offer = pc.localDescription!.sdp;
-    const signature = signed(host.secret, 'offer', name, id, nonce, offer);
-    phase = 'offered';
-    process.once('message', async ({ sdp, proof }: Record<string, string>) => {
-      try {
-        const grant = new Registry(directory).device(name, id);
-        if (phase !== 'offered' || !valid(grant.key, proof, 'answer', name, id, nonce, offer, sdp))
-          return stop();
-        channel.onopen = () => {
-          clearTimeout(deadline);
-          phase = 'active';
-          bridge(channel, host.origin);
-          process.send?.({ type: 'active' });
-        };
-        await pc.setRemoteDescription({ type: 'answer', sdp });
-      } catch {
-        stop();
+
+process.once(
+  'message',
+  async ({ directory, name, id, nonce, proof, path = 'direct', recipient, turn }: Join) => {
+    try {
+      const registry = new Registry(directory);
+      const device = registry.device(name, id);
+      const binding = [name, id, nonce];
+      const join = path === 'websocket' ? [recipient] : [];
+      if (!valid(device.key, proof, ...fields(path, 'join', name, id, nonce, ...join))) return stop();
+      const host = registry.get(name);
+      function activate(channel: OrderedChannel) {
+        if (stopped) return channel.close();
+        clearTimeout(deadline);
+        bridge(channel, host.origin);
+        process.send?.({ type: 'active' });
       }
-    });
-    process.send?.({ type: 'offer', sdp: offer, signature });
-  } catch {
-    stop();
+      function verified(signature: string, ...parts: string[]) {
+        const grant = new Registry(directory).device(name, id);
+        return valid(grant.key, signature, ...fields(path, 'answer', name, id, nonce, ...parts));
+      }
+      if (path === 'websocket') {
+        if (!recipient) return stop();
+        const relay = await import('./relay.js');
+        const local = await relay.recipient();
+        const session = [...binding, recipient, local.key];
+        const outgoing = await relay.sender(recipient, 'host', session);
+        const offer = [recipient, local.key, outgoing.enc];
+        const signature = signed(host.secret, ...fields(path, 'offer', name, id, nonce, ...offer));
+        process.once('message', async ({ enc, proof }: Record<string, string>) => {
+          try {
+            if (!verified(proof, ...offer, enc)) return stop();
+            const incoming = await local.open(enc, 'browser', session);
+            const channel = relay.encryptedChannel(
+              outgoing,
+              incoming,
+              (record: ArrayBuffer) => {
+                if (!process.send?.(Buffer.from(record))) stop();
+              },
+              stop,
+              undefined
+            );
+            disconnect = channel.close;
+            process.on('message', (data) => {
+              if (Buffer.isBuffer(data)) channel.receive(data);
+              else stop();
+            });
+            activate(channel);
+            channel.send(new ArrayBuffer(0));
+          } catch {
+            stop();
+          }
+        });
+        process.send?.({ type: 'offer', key: local.key, enc: outgoing.enc, signature });
+        return;
+      }
+      const stun = process.env.STUN_URL;
+      if (stun && !/^stun:[a-zA-Z0-9.-]+:\d{1,5}$/.test(stun)) return stop();
+      if (path === 'turn' && !turn) return stop();
+      const { default: rtc } = await import('@roamhq/wrtc');
+      if (stopped) return;
+      const pc = new rtc.RTCPeerConnection(
+        path === 'turn'
+          ? { iceServers: [turn!], iceTransportPolicy: 'relay' }
+          : { iceServers: stun ? [{ urls: stun }] : [] }
+      );
+      disconnect = () => pc.close();
+      const channel = pc.createDataChannel(LABEL, { ordered: true });
+      channel.onclose = stop;
+      pc.onconnectionstatechange = () => {
+        if (['failed', 'closed'].includes(pc.connectionState)) stop();
+      };
+      const offer = await describe(pc, await pc.createOffer(), path);
+      if (path === 'turn' && !/ typ relay\b/.test(offer)) return stop();
+      const signature = signed(host.secret, ...fields(path, 'offer', name, id, nonce, offer));
+      process.once('message', async ({ sdp, proof }: Record<string, string>) => {
+        try {
+          if (!verified(proof, offer, sdp)) return stop();
+          channel.onopen = () => activate(channel);
+          await pc.setRemoteDescription({ type: 'answer', sdp });
+        } catch {
+          stop();
+        }
+      });
+      process.send?.({ type: 'offer', sdp: offer, signature });
+    } catch {
+      stop();
+    }
   }
-});
+);

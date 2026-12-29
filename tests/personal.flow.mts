@@ -13,7 +13,7 @@ import { launchWebApp } from '../../term2/tests/web-client/browser/launch.ts';
 import { platform } from '../src/platform.ts';
 import { ownerCode } from '../src/owner.ts';
 
-for (const revoke of ['account', 'local'])
+for (const revoke of process.env.TERM2_TEST_RELAY === '1' ? ['relay'] : ['account', 'local'])
   test(
     `personal control: enroll CLI, Open without pairing, chat, resume and revoke via ${revoke}`,
     { timeout: 60000 },
@@ -24,7 +24,8 @@ for (const revoke of ['account', 'local'])
       const origin = 'http://127.0.0.1:18896';
       const run = promisify(execFile);
       await run(process.execPath, ['src/export-ui.ts', bundle]);
-      const start = () => platform({ directory, bundle, origin, port: 18896 });
+      const relay = revoke === 'relay';
+      const start = () => platform({ directory, bundle, origin, port: 18896, relay: revoke !== 'account' });
       let edge = await start();
       t.after(async () => {
         await edge.close();
@@ -48,6 +49,7 @@ for (const revoke of ['account', 'local'])
         },
         async enroll(env) {
           hostEnv = env;
+          if (revoke === 'local') env.TERM2_CONNECT_DIRECT_ONLY = '1';
           const login = run(
             process.execPath,
             [cli, '--login-connect', '--origin', origin, '--name', 'laptop'],
@@ -76,6 +78,37 @@ for (const revoke of ['account', 'local'])
         await local.getByRole('button', { name, exact: true }).click();
       await local.getByRole('heading', { name: 'New chat' }).waitFor();
       assert.match(app.output(), /Remote online/);
+      const policy = await page.evaluate(async () => {
+        const { machines } = await (await fetch('/me')).json();
+        return { paths: machines[0].paths ?? [], id: machines[0].id };
+      });
+      assert.deepEqual(policy.paths, relay ? ['websocket'] : []);
+      if (revoke === 'local') {
+        const refused = await page.evaluate(
+          (id) =>
+            new Promise<number>((resolve) => {
+              const ws = new WebSocket('/connect/signal?machine=' + id + '&path=websocket');
+              ws.onclose = (e) => resolve(e.code);
+            }),
+          policy.id
+        );
+        assert.equal(refused, 4002);
+      }
+      if (relay) {
+        // Refuse only the direct signaling socket. The real browser, relay,
+        // coordinator and built host handle negotiation and stream recovery.
+        await page.routeWebSocket(
+          (url) => url.pathname === '/connect/signal' && !url.searchParams.has('path'),
+          (socket) => socket.close({ code: 4002 })
+        );
+        await page.reload();
+        await page.getByRole('button', { name: 'Test connection' }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByText(/Test complete/).waitFor();
+        assert.match(await dialog.locator('pre').innerText(), /Encrypted WebSocket relay.*Connected/);
+        await dialog.getByRole('button', { name: 'Close' }).click();
+        await page.route('**/connect/ice', (route) => route.abort('failed'));
+      }
       if (revoke === 'account') {
         const testLink = page.getByRole('button', { name: 'Test connection' });
         const dialog = page.getByRole('dialog');
@@ -109,6 +142,10 @@ for (const revoke of ['account', 'local'])
         await computer.waitFor();
         await page.locator('html[data-link-state="connected"]').waitFor();
         await message.waitFor({ timeout: 20000 });
+        assert.equal(
+          await page.evaluate(() => window.__TERM2_REMOTE_STATE__?.path),
+          relay ? 'websocket' : 'direct'
+        );
       };
       await waitForWorkspace();
       assert.equal(await computer.evaluate((el) => getComputedStyle(el, '::before').width), '7px');
@@ -135,7 +172,7 @@ for (const revoke of ['account', 'local'])
       await page.reload();
       await page.getByText('Personal response after reconnect', { exact: true }).waitFor();
       assert.equal(app.model.turn('hello personal').length, 1);
-      if (revoke === 'account') {
+      if (revoke !== 'local') {
         const account = await page.context().newPage();
         await account.goto(origin + '/account');
         account.once('dialog', (dialog) => dialog.accept());

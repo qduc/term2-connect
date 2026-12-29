@@ -13,7 +13,15 @@ const reads = [
   '/api/term2/settings',
 ].map((p) => new RegExp(`^${p}$`));
 const turns = new RegExp(`^${session}/(messages|abort|interactions/(?:[a-zA-Z0-9_:-]|%3A){1,256})$`);
-export type RequestFrame = { type: 'request'; id: number; method: string; path: string; body?: string };
+export type RequestFrame = {
+  type: 'request';
+  id: number;
+  method: string;
+  path: string;
+  body?: string;
+  accept?: string;
+  resume?: { size: number; digest: string };
+};
 export function permit(req: RequestFrame) {
   if (
     typeof req.path !== 'string' ||
