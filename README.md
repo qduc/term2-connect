@@ -228,9 +228,13 @@ works. The test itself disables Go downloads.
 | `npm run test:network` | Direct across two NATs, destination-dependent ports forcing TURN/UDP, TCP-only TURN, HTTPS/WSS only, interruption during a write, cursor recovery and switching back to direct. |
 | `TERM2_TEST_SOAK=1 npm run test:network` | Measure idle bytes and wait for a scheduled direct retry without an online event. |
 | `TERM2_TEST_SOAK=turn npm run test:network` | Also keep TURN active past the ten-minute credential lifetime and send another turn. |
+| `TERM2_TEST_TURN_OPEN=host npm run test:network` | Keep both TURN listeners reachable from the host while the browser loses UDP and then all TURN access. Use `browser` to reverse the restriction. |
+| `TERM2_TEST_HOP_MS=30 npm run test:network` | Add 30 ms at each hop for a 120 ms peer round trip. Accepts 1–99 ms per hop. Test and protocol deadlines stay fixed. |
 | `npm run test:relay` | Separate browser test of diagnostics, discovery failure, coordinator restart, reload, and revocation with direct signaling refused. |
 
-The routers add 28 ms to the peer round trip. The test logs byte counts and timings,
+The default routers add 28 ms to the peer round trip. The lab closes the separate
+enrollment tab before measuring chat so its five-second presence polls stay out
+of the packet counts. The test logs byte counts and timings,
 never prompts or negotiated descriptions. `Traffic` counts browser-side binary
 WebSocket payloads in both directions. The packet counters also include headers,
 TLS, static assets, signaling and network retries. Treat these as separate

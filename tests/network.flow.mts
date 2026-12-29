@@ -103,6 +103,9 @@ test(
       app.model.release('changing');
       return app.close();
     });
+    // The enrollment page polls /me every five seconds. Close it so its
+    // presence traffic cannot be charged to the remote chat in our counters.
+    await admin.close();
     const owner = await chromium.launch();
     t.after(() => owner.close());
     const local = await owner.newPage();
@@ -155,7 +158,10 @@ test(
       );
       assert.ok(boot.httpsIn > 0 && boot.httpsOut > 0);
       if (mode === 'direct' || mode === 'symmetric') assert.ok(boot.peer > 0 && boot.udpIn > 0);
-      if (mode === 'tcp') assert.ok(boot.tcpIn > 0 && !boot.udpIn);
+      if (mode === 'tcp') {
+        assert.ok(boot.tcpIn > 0 && !boot.udpIn);
+        if (process.env.TERM2_TEST_TURN_OPEN) assert.ok(boot.openUdp > 0 || boot.openTcp > 0);
+      }
       if (mode === 'https') assert.ok(boot.filtered > 0 && !boot.tcpIn && !boot.udpIn);
       const before = encrypted;
       async function chat(prompt: string, reply: string) {

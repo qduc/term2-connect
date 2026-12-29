@@ -9,6 +9,16 @@ if [[ ${1:-} == --prepare || -d $PWD/node_modules/.lab/gomod ]]; then
 fi
 export GOCACHE="${GOCACHE:-$PWD/node_modules/.lab/go-build}"
 export GOTOOLCHAIN=local
+export TERM2_TEST_HOP_MS="${TERM2_TEST_HOP_MS:-7}"
+export TERM2_TEST_TURN_OPEN="${TERM2_TEST_TURN_OPEN:-}"
+if [[ ! $TERM2_TEST_HOP_MS =~ ^[1-9][0-9]?$ ]]; then
+  echo 'TERM2_TEST_HOP_MS must be an integer from 1 through 99' >&2
+  exit 2
+fi
+case "$TERM2_TEST_TURN_OPEN" in
+  ""|host|browser) ;;
+  *) echo 'TERM2_TEST_TURN_OPEN must be host, browser or unset' >&2; exit 2 ;;
+esac
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 if [[ ${1:-} != --prepare ]]; then export GOPROXY=off; fi
@@ -61,9 +71,9 @@ timeout "$deadline" unshare -Urnpf --mount-proc --kill-child bash --norc -euo pi
     "${gw[@]}" iptables -A FORWARD -i wan -o lan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
     "${gw[@]}" iptables -t nat -N MAPPING
     "${gw[@]}" iptables -t nat -A POSTROUTING -s "$private.0/24" -o wan -j MAPPING
-    # 28 ms peer round trip, even though all five namespaces are on one machine.
-    tc qdisc add dev "$device" root netem delay 7ms
-    "${gw[@]}" tc qdisc add dev wan root netem delay 7ms
+    # Four delayed hops on a peer round trip, two for a coordinator round trip.
+    tc qdisc add dev "$device" root netem delay "${TERM2_TEST_HOP_MS}ms"
+    "${gw[@]}" tc qdisc add dev wan root netem delay "${TERM2_TEST_HOP_MS}ms"
   }
   configure_link "$h" "$hr" hostwan 192.0.2 10.11.0 10
   configure_link "$b" "$br" browserwan 198.51.100 10.22.0 11
@@ -99,6 +109,12 @@ timeout "$deadline" unshare -Urnpf --mount-proc --kill-child bash --norc -euo pi
       tcp|https) iptables -A FORWARD -p udp -m comment --comment blocked -j DROP ;;
       *) exit 2 ;;
     esac
+    # Leave one client unrestricted at TURN while its peer loses access.
+    # This does not open the direct path between the two routers.
+    if [[ -n $TERM2_TEST_TURN_OPEN && ( $1 == tcp || $1 == https ) ]]; then
+      iptables -A TURN -i "${TERM2_TEST_TURN_OPEN}wan" -p udp --dport 3478 -m comment --comment openUdp -j ACCEPT
+      iptables -A TURN -i "${TERM2_TEST_TURN_OPEN}wan" -p tcp --dport 3478 -m comment --comment openTcp -j ACCEPT
+    fi
     case "$1" in
       direct|symmetric) iptables -A TURN -p udp --dport 3478 -m comment --comment udpIn -j ACCEPT ;;
       tcp) iptables -A TURN -p tcp --dport 3478 -m comment --comment tcpIn -j ACCEPT ;;
