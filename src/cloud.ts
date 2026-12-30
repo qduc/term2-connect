@@ -20,6 +20,7 @@ const app = await platform({
   clientId: required('GITHUB_CLIENT_ID'),
   clientSecret: read('GITHUB_SECRET_FILE'),
   bundle: required('CONNECT_UI'),
+  legacyBundle: process.env.CONNECT_LEGACY_UI,
   port: Number(process.env.PORT ?? 8790),
   bind: process.env.BIND,
   stun: process.env.STUN_URL,

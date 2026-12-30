@@ -17,7 +17,10 @@ test('registration approval, single use, conflicts and live host mode', async (t
   await new Promise<void>((resolve) => probe.close(() => resolve()));
   const origin = `http://127.0.0.1:${port}`;
   const bundle = join(dir, 'ui.json');
-  writeFileSync(bundle, '[]');
+  const legacyBundle = join(dir, 'legacy.json');
+  const entry = (name: string) => JSON.stringify([['/', 'text/html', Buffer.from(name).toString('base64')]]);
+  writeFileSync(bundle, entry('compact'));
+  writeFileSync(legacyBundle, entry('legacy'));
   const managed = 'https://connect.term2.dev';
   const stun = stunEndpoint(managed, '');
   assert.equal(stun, 'stun:stun.cloudflare.com:3478');
@@ -25,7 +28,7 @@ test('registration approval, single use, conflicts and live host mode', async (t
   assert.equal(stunEndpoint(managed, 'off'), undefined);
   assert.equal(stunEndpoint(managed, 'stun:custom.example:3478'), 'stun:custom.example:3478');
   assert.equal(stunEndpoint(origin), undefined);
-  const edge = await platform({ directory: join(dir, 'data'), origin, port, bundle, stun });
+  const edge = await platform({ directory: join(dir, 'data'), origin, port, bundle, legacyBundle, stun });
   t.after(async () => {
     await edge.close();
     rmSync(dir, { recursive: true, force: true });
@@ -63,11 +66,12 @@ test('registration approval, single use, conflicts and live host mode', async (t
   const machine = (await approved.json()) as { id: string; name: string; token: string };
   assert.equal(machine.name, 'laptop');
   assert.equal((await poll(request.deviceCode)).status, 410);
-  const host = (automatic: boolean) =>
+  const host = (automatic: boolean, compact = false) =>
     new WebSocket(origin.replace('http:', 'ws:') + '/host', {
       headers: {
         authorization: 'Bearer ' + machine.token,
         ...(automatic ? { 'x-term2-account-access': '1' } : {}),
+        ...(compact ? { 'x-term2-agent-view': '1' } : {}),
       },
     });
   const current = host(true);
@@ -78,11 +82,20 @@ test('registration approval, single use, conflicts and live host mode', async (t
   assert.deepEqual(await ice.json(), { stun });
   const machines = async () => (await (await fetch(origin + '/me', { headers: { cookie } })).json()).machines;
   assert.equal((await machines())[0].accountAccess, true);
+  const open = () => fetch(origin + '/?machine=' + machine.id + '&account=1', { headers: { cookie } });
+  assert.equal(await (await open()).text(), 'legacy');
   const closed = once(current, 'close');
   current.close();
   await closed;
+  const updated = host(true, true);
+  await once(updated, 'message');
+  assert.equal(await (await open()).text(), 'compact');
+  const disconnected = once(updated, 'close');
+  updated.close();
+  await disconnected;
   const normal = host(false);
   const [manual] = await once(normal, 'message');
+  assert.equal(await (await fetch(origin + '/', { headers: { cookie } })).text(), 'legacy');
   assert.deepEqual(JSON.parse(manual.toString()), { ready: true });
   assert.equal((await machines())[0].accountAccess, undefined);
   normal.close();

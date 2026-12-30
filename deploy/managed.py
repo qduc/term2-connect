@@ -24,6 +24,8 @@ PENDING = Path('deploy.pending')
 LIVE = Path('deploy.live')
 UI = Path('managed-ui.json')
 UI_SHA = 'af85397b02af83b53f52649cefd9dae84167dd7e1367ae2213a48eeb1452b578'
+AGENT_UI = Path('managed-agent-ui.json')
+AGENT_UI_SHA = 'ca53b1309b22b4a4cf17a6a739267a40dece8de2aa5bbcbe0b3d5e0fbe1571b9'
 
 
 def run(*args, timeout=120, **options):
@@ -105,6 +107,8 @@ def candidate(config, sha):
 def stage(sha):
     if hashlib.sha256(UI.read_bytes()).hexdigest() != UI_SHA:
         raise RuntimeError('Unexpected managed web client bundle')
+    if hashlib.sha256(AGENT_UI.read_bytes()).hexdigest() != AGENT_UI_SHA:
+        raise RuntimeError('Unexpected managed agent client bundle')
     target = Path('release-' + sha)
     if not target.exists():
         with tempfile.TemporaryDirectory(dir='.') as work:
@@ -117,7 +121,8 @@ def stage(sha):
             run('git', '-C', repo, 'archive', '-o', archive.resolve(), sha,
                 '.dockerignore', 'Dockerfile', 'package.json', 'package-lock.json', 'migrations', 'public', 'src')
             run('tar', '-xf', archive, '-C', files)
-            shutil.copyfile(UI, files / 'ui.json')
+            shutil.copyfile(UI, files / 'ui-legacy.json')
+            shutil.copyfile(AGENT_UI, files / 'ui.json')
             # Tar respects the operator's private umask. COPY must still allow the
             # unprivileged container user to read these public application files.
             run('chmod', '-R', 'a+rX', files)

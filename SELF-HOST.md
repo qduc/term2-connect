@@ -44,6 +44,12 @@ directory for the server and administrative commands.
 
 ### Optional account fallbacks
 
+The packaged self-host image includes the 2.8.0 browser for older personal
+servers. For source deployments, set `CONNECT_LEGACY_UI` to a trusted older
+browser export alongside the current `CONNECT_UI`. The coordinator selects
+the browser at page load based on the connected host's advertised support
+for the compact view. Reload after upgrading the host.
+
 Use a compatible personal server enrolled with `term2 --login-connect` or the
 interactive registration in `term2 --server`. The manual device flow in section 2
 remains direct-only. Both Compose files pass the following settings to their

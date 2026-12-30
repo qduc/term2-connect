@@ -14,6 +14,7 @@ import { fallbacks, type Fallback, type Path } from './fallback.ts';
 type Config = ((IdentityConfig & { databaseUrl: string }) | { origin: string; directory: string }) &
   Fallback & {
     bundle: string;
+    legacyBundle?: string;
     port: number;
     bind?: string;
     stun?: string;
@@ -35,6 +36,19 @@ export async function platform(cfg: Config) {
   if ('fixture' in cfg && cfg.fixture && cfg.bind && cfg.bind !== '127.0.0.1')
     throw Error('Fixture must stay on loopback');
   const ui = loadUI(cfg.bundle);
+  const legacy = cfg.legacyBundle ? loadUI(cfg.legacyBundle) : undefined;
+  const legacyEntry = legacy?.get('/');
+  if (legacy) {
+    if (!legacyEntry || !ui.has('/')) throw Error('Both browser builds need an entry page');
+    // Only the HTML varies by machine. Shared immutable asset paths must agree.
+    for (const [path, item] of legacy) {
+      if (path === '/') continue;
+      const existing = ui.get(path);
+      if (existing && (existing.mime !== item.mime || !existing.data.equals(item.data)))
+        throw Error('Conflicting browser asset: ' + path);
+      ui.set(path, item);
+    }
+  }
   if (cfg.relay) {
     ui.set('/connect/relay.js', {
       mime: 'text/javascript',
@@ -59,6 +73,7 @@ export async function platform(cfg: Config) {
   const registrations = registration(auth);
   const accountHosts = new Map<string, WebSocket>();
   const capable = new WeakSet<WebSocket>();
+  const agentHosts = new WeakSet<WebSocket>();
   function paths(machine: string) {
     const host = accountHosts.get(machine);
     return host && host.readyState === 1 && capable.has(host) ? fallback.paths : [];
@@ -150,6 +165,16 @@ export async function platform(cfg: Config) {
           return true;
         }
         return reply(401, { login: auth.login.kind });
+      }
+      if (legacyEntry && req.method === 'GET' && path === '/') {
+        const id = url.searchParams.get('machine') ?? '';
+        // The manual device picker navigates to / and retains its device in
+        // sessionStorage. Only account hosts negotiate the compact protocol.
+        const host = uuid.test(id) && (await auth.owns(session.owner, id)) ? accountHosts.get(id) : undefined;
+        if (!id || (host?.readyState === 1 && !agentHosts.has(host))) {
+          res.writeHead(200, { 'content-type': legacyEntry.mime }).end(legacyEntry.data);
+          return true;
+        }
       }
       if (req.method === 'GET' && path === '/me') {
         const rows = await auth.machines(session.owner);
@@ -271,6 +296,7 @@ export async function platform(cfg: Config) {
     const timer = expires ? setTimeout(() => ws.terminate(), Math.max(0, expires - Date.now())) : undefined;
     if (!admission.session && !route.online() && req.headers['x-term2-account-access'] === '1') {
       accountHosts.set(machine, ws);
+      if (req.headers['x-term2-agent-view'] === '1') agentHosts.add(ws);
       if (req.headers['x-term2-fallback'] === '1') capable.add(ws);
     }
     route.attach(ws, !admission.session, accountHosts.has(machine), admission.path);

@@ -29,7 +29,7 @@ keep using manual pairing below if you want separately approved devices.
 **Remove** revokes the machine at the coordinator. No public host port is needed.
 
 For cross-repo verification build the sibling Term2 with `pnpm build && pnpm prepack`,
-then run `npm run test:personal` here. CI and the self-host image pin Term2 2.8.0.
+then run `npm run test:personal` here. CI and the self-host image pin Term2 2.16.0.
 See [managed releases](deploy/managed.md) for the tag-based production rollout.
 
 ### Quick start: self-host without GitHub or PostgreSQL
@@ -245,7 +245,7 @@ returning a message to a draft.
 ## Offline two-router lab
 
 Use a sibling Term2 build with account fallback support and a current browser UI.
-The older Term2 revision pinned for CI exercises direct compatibility only.
+Run `npm run test:relay` to exercise encrypted fallback with direct signaling refused.
 The lab runs the packaged host with a scripted provider and an unmodified
 Chromium browser behind two independent Linux NAT routers. A fifth namespace
 holds the coordinator, a throwaway TLS certificate, and a local Pion STUN/TURN

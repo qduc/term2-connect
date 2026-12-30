@@ -24,6 +24,7 @@ if (command === 'owner-code') {
     bind: process.env.BIND,
     stun: process.env.STUN_URL,
     bundle: process.env.CONNECT_UI ?? 'ui.json',
+    legacyBundle: process.env.CONNECT_LEGACY_UI,
   });
   console.log(`Self-hosted coordinator ready: ${origin}/account`);
   process.once('SIGINT', app.close);

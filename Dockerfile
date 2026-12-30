@@ -1,6 +1,15 @@
-FROM node:24-bookworm AS build-ui
+FROM node:24-bookworm AS legacy-ui
 WORKDIR /term2
 RUN git init && git fetch --depth 1 https://github.com/qduc/term2.git 111bb1bb4bc50d5bf4837bdadf8254d1ceba284b && git checkout --detach FETCH_HEAD
+RUN npm install -g pnpm@11.7.0 && pnpm install --frozen-lockfile && pnpm build && node scripts/build-web.mjs
+WORKDIR /export
+COPY package.json ./
+COPY src/export-ui.ts src/ui.ts ./src/
+RUN node src/export-ui.ts
+
+FROM node:24-bookworm AS build-ui
+WORKDIR /term2
+RUN git init && git fetch --depth 1 https://github.com/qduc/term2.git 66937e4e246b7f021a63d7eafe2bea9389830d1f && git checkout --detach FETCH_HEAD
 RUN npm install -g pnpm@11.7.0 && pnpm install --frozen-lockfile && pnpm build && node scripts/build-web.mjs
 WORKDIR /export
 COPY package.json ./
@@ -30,10 +39,12 @@ RUN install -d -m 700 -o node -g node /data
 USER node
 ENV CONNECT_DATA=/data
 COPY --from=build-ui /export/ui.json ./ui.json
+COPY --from=legacy-ui /export/ui.json ./ui-legacy.json
+ENV CONNECT_LEGACY_UI=/app/ui-legacy.json
 CMD ["node", "src/self-host.ts"]
 
 FROM base AS managed
 ARG CONNECT_REVISION
 ENV CONNECT_REVISION=$CONNECT_REVISION
-COPY ui.json ./ui.json
+COPY ui*.json ./
 CMD ["node", "src/cloud.ts"]

@@ -36,3 +36,4 @@ src/*
 !src/turn.ts
 !src/relay.js
 !ui.json
+!ui-legacy.json
