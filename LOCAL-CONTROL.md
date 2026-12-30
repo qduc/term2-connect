@@ -59,7 +59,9 @@ removes the machine entirely. Dropping local device storage alone does not revok
 The BFF retains its own request validation, signed gateway assertions and execution policy.
 The client can read workspace/session lists, session event streams, settings projections,
 skills and models, create chats in existing workspaces, submit messages, interrupt a turn,
-answer interactions, and discover/configure model selection and reasoning effort. These
+answer interactions, remove idle chats from web history, and configure model selection
+and reasoning effort. Deletion accepts only an empty JSON object posted to the session's
+`/delete` route. The host checks workspace write access and retains the terminal log. These
 are trusted owner capabilities, **not** a sandbox for untrusted collaborators. Tool use
 and approval decisions can have real host side effects.
 

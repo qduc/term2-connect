@@ -7,6 +7,17 @@ import { listen } from '../src/signaling.ts';
 import WebSocket from 'ws';
 import { byteChannel, LABEL } from '../src/channel.js';
 import rtc from '@roamhq/wrtc';
+import { permit, type RequestFrame } from '../src/routes.ts';
+
+test('web history deletion allows only an empty POST to one session', () => {
+  const path = '/api/agent/sessions/conv_example/delete';
+  const request: RequestFrame = { type: 'request', id: 1, path, method: 'POST', body: '{}' };
+  assert.equal(permit(request), true);
+  for (const method of ['DELETE', 'GET', 'PUT']) assert.equal(permit({ ...request, method }), false);
+  for (const body of ['{"force":true}', '[]', 'null', '']) assert.equal(permit({ ...request, body }), false);
+  for (const suffix of ['?force=true', '/all'])
+    assert.equal(permit({ ...request, path: path + suffix }), false);
+});
 
 test(
   'a stalled receiver bounds the window; disconnect rejects the outstanding send',

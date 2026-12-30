@@ -39,6 +39,7 @@ export function permit(req: RequestFrame) {
     return false;
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  if (new RegExp(`^${session}/delete$`).test(req.path)) return Object.keys(data).length === 0;
   if (config.test(path))
     return Object.keys(data).every((k) =>
       ['clientRequestId', 'expectedRevision', 'admission', 'modelSelection', 'reasoningEffort'].includes(k)
