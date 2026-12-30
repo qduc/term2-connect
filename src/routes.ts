@@ -13,7 +13,15 @@ const reads = [
   '/api/term2/settings',
 ].map((p) => new RegExp(`^${p}$`));
 const turns = new RegExp(`^${session}/(messages|abort|interactions/(?:[a-zA-Z0-9_:-]|%3A){1,256})$`);
-export type RequestFrame = { type: 'request'; id: number; method: string; path: string; body?: string };
+export type RequestFrame = {
+  type: 'request';
+  id: number;
+  method: string;
+  path: string;
+  body?: string;
+  accept?: string;
+  resume?: { size: number; digest: string };
+};
 export function permit(req: RequestFrame) {
   if (
     typeof req.path !== 'string' ||
@@ -31,6 +39,7 @@ export function permit(req: RequestFrame) {
     return false;
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  if (new RegExp(`^${session}/delete$`).test(req.path)) return Object.keys(data).length === 0;
   if (config.test(path))
     return Object.keys(data).every((k) =>
       ['clientRequestId', 'expectedRevision', 'admission', 'modelSelection', 'reasoningEffort'].includes(k)

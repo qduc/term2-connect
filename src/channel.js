@@ -8,7 +8,11 @@ export const LABEL = 'term2-bytes-v1';
 
 /**
  * One message per direction in flight. The caller owns the input until send settles.
- * @param {RTCDataChannel} channel
+ * @typedef {{label:string, ordered:boolean, binaryType:string, readyState:string,
+ *   send:(frame:ArrayBuffer)=>void, close:()=>void, addEventListener:(type:string, fn:()=>void)=>void,
+ *   credit?: (id:number)=>void, oncredit?: ((id:number)=>void)|null,
+ *   onmessage: ((event:MessageEvent)=>void)|null}} OrderedChannel
+ * @param {OrderedChannel} channel
  * @param {(bytes: Uint8Array) => void} receive
  */
 export function byteChannel(channel, receive) {

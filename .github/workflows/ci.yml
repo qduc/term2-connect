@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: qduc/term2
-          ref: 111bb1bb4bc50d5bf4837bdadf8254d1ceba284b
+          ref: 66937e4e246b7f021a63d7eafe2bea9389830d1f
           path: term2
           persist-credentials: false
       - uses: actions/setup-node@v6
@@ -55,6 +55,7 @@ jobs:
       - run: npm run test:control && npm run test:term2
       - run: npm run test:accounts:term2
       - run: npm run test:personal
+      - run: npm run test:relay
       - run: npm run test:self-host
       - run: npm run test:install
       - run: npm run export:ui && test -s ui.json
@@ -87,6 +88,7 @@ jobs:
           bash tests/container.sh
 
   deploy:
+    # Historical job and environment names are part of the managed deploy authorization check.
     name: Deploy to vul2
     needs: [standalone, term2, self-host]
     if: github.repository == 'qduc/term2-connect' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -112,10 +114,10 @@ jobs:
               jq -e --arg sha "$GITHUB_SHA" '.ready == true and .revision == $sha' >/dev/null; then
               curl -fsS --max-time 10 https://connect.term2.dev/account | grep -F 'id="diagnostics"' >/dev/null
               curl -fsS --max-time 10 https://connect.term2.dev/diagnostics.js | grep -F 'function diagnose(' >/dev/null
-              echo "Live on vul2: $GITHUB_REF_NAME ($GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
+              echo "Live on Connect: $GITHUB_REF_NAME ($GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             sleep 15
           done
-          echo "::error::Release did not become healthy. Check the managed rollout log on vul2."
+          echo "::error::Release did not become healthy. Check the managed rollout log on the active operator host."
           exit 1

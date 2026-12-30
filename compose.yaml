@@ -7,6 +7,9 @@ services:
     environment:
       CONNECT_ORIGIN: ${CONNECT_ORIGIN:-http://127.0.0.1:8790}
       STUN_URL: ${STUN_URL:-}
+      CONNECT_RELAY: ${CONNECT_RELAY:-0}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET_FILE: ${TURN_SECRET_FILE:-}
     init: true
     restart: unless-stopped
     read_only: true

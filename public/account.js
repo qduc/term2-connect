@@ -91,7 +91,7 @@ async function refresh() {
           test.disabled = true;
           try {
             const { diagnose } = await import('./diagnostics.js');
-            await diagnose(m.id);
+            await diagnose(m.id, m.accountAccess ? m.paths : undefined);
           } catch {
             output.value = 'Could not start the connection test. Reload and try again.';
           } finally {

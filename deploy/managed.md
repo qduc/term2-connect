@@ -10,7 +10,7 @@ git push origin refs/tags/v0.1.0-preview.2
 ```
 
 Check the tag run in GitHub Actions. All three CI jobs must pass. The
-Deploy to vul2 job checks ancestry and waits for public readiness with
+`Deploy to vul2` job checks ancestry and waits for public readiness with
 the tagged revision at https://connect.term2.dev/healthz. Publish one tag at a
 time. Only the highest version is eligible. Never move or reuse a tag.
 A failed check can be rerun in Actions. A fix needs a new version.
@@ -31,18 +31,24 @@ NAT or firewall can still prevent direct traffic after discovery.
 
 ## Operator setup
 
-This is the existing managed Docker Compose installation on vul2. Keep
+The live managed Docker Compose installation is on Ora. The GitHub environment
+and deploy job retain the historical vul2 name for authorization. Check DNS,
+`deploy.live` and the running container before updating the operator. Keep
 its Compose files and secrets private. No SSH key is delegated to Actions.
 The operator installs this script separately after review. Running it
 requires Python 3.10+, Git, Docker Compose v2+ and a public repository.
 From the Connect checkout, copy the reviewed file with
-`scp deploy/managed.py vul2:term2-managed/managed.py`.
+`scp deploy/managed.py ora:term2-managed/managed.py`.
 
 Run from ~/term2-managed. The script expects the existing project naming,
 an edge image named term2-managed-edge and its matching release-<tag> context.
-Keep managed-ui.json pinned to the approved Term2 2.8.0 browser export.
-It is separate from the Connect assets built from the tag. When upgrading
-Term2, test and update the export, checksum in managed.py, Dockerfile and CI
+Keep `managed-ui.json` pinned to the approved Term2 2.8.0 browser export for
+older hosts. Stage the verified Term2 2.16.0 export as `managed-agent-ui.json`.
+The operator checks both hashes before building the edge. Set
+`CONNECT_LEGACY_UI=/app/ui-legacy.json` on the managed edge. Enable bounded
+WebSocket fallback with `CONNECT_RELAY=1`. Keep a backup of the prior Compose
+override and operator for rollback. When upgrading Term2, test both personal
+host versions and update the export, checksum in managed.py, Dockerfile and CI
 pin together. The operator's crontab runs the following each minute.
 
 ```sh
@@ -56,7 +62,7 @@ the managed image, rechecks eligibility and switches just the edge service.
 Connections may briefly reconnect. Only backward-compatible database
 migrations are suitable. Restoring an image does not undo a migration.
 
-## Recovery on vul2
+## Recovery on Ora
 
 ```sh
 cd ~/term2-managed

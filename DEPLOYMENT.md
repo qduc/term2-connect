@@ -12,13 +12,16 @@ separate operator actions. Review [the trust boundaries](LOCAL-CONTROL.md) first
 
 The coordinator VPS runs Caddy, a Node 24 account service and PostgreSQL 16. Caddy is the
 only HTTP entry point. The application and database have **no published ports**. Optional
-coturn is STUN-only on UDP 3478; no TURN relay is included. The user's separate development
+coturn provides STUN only on UDP 3478. Optional TURN uses a separately operated service. The user's separate development
 machine runs `term2-web` and `term2-connect serve` on loopback and makes an outbound
 WSS connection. Do not expose ports 8787, 8788, 8790, PostgreSQL or the daemon's socket.
 
 * The edge sees account IDs, host names, presence, enrollment codes and negotiation metadata.
-  It does not forward agent requests or store conversation history. It serves the JS that
-  runs in the browser, so this is not a zero-knowledge service.
+  On an opted-in WebSocket connection it also forwards encrypted records. It stores no
+  conversation history. It delivers browser code and approves account grants, so the
+  operator remains trusted. Read [the fallback limits](LOCAL-CONTROL.md#account-connection-paths)
+  and [configuration](SELF-HOST.md#optional-account-fallbacks) before enabling either path.
+  For managed Compose mount any TURN secret into `edge` instead of `connect`.
 * Use a dedicated origin and a private browser profile. Keep the allowlist small. Registration
   allows control of a coding agent; only enroll devices trusted to act as the host's owner.
 * Keep the service single-replica. The global login and upgrade budgets (60 and 600 per
@@ -58,8 +61,7 @@ WSS connection. Do not expose ports 8787, 8788, 8790, PostgreSQL or the daemon's
 * Configure DNS and allow TCP 80/443 for the dedicated hostname. Only if selecting STUN,
   use a DNS-only address for UDP 3478, set `STUN_URL=stun:stun.example.org:3478` on coordinator
   and host, and set `COMPOSE_PROFILES=stun` in `deploy/.env`. Restrict abuse and monitor UDP
-  traffic. A public IP and the ability to exchange direct WebRTC packets are still necessary;
-  STUN doesn't bypass a network that blocks direct connectivity.
+  traffic. STUN can discover addresses even when the direct path is blocked.
 * Run `deploy/ops.sh up` from the checkout. This builds and starts the stack, creates the
   database on first start and requests real certificates. `deploy/init-db.sh` creates the
   non-superuser application role on an **empty** data volume. Subsequent application starts

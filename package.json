@@ -4,6 +4,7 @@
   "private": true,
   "files": [
     "dist/*.js",
+    "dist/browser/relay.js",
     "public/",
     "migrations/",
     "SELF-HOST.md",
@@ -18,7 +19,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "prepack": "tsc -p tsconfig.build.json",
+    "build:relay": "esbuild src/relay.js --bundle --minify --platform=browser --format=esm --external:node:crypto --outfile=dist/browser/relay.js",
+    "prepack": "npm run build:relay && tsc -p tsconfig.build.json",
     "test:install": "bash tests/install.sh",
     "control": "node src/cli.ts",
     "export:ui": "node src/export-ui.ts",
@@ -26,6 +28,13 @@
     "cloud": "node src/cloud.ts",
     "self-host": "node src/self-host.ts",
     "test:self-host": "node --import ../term2/node_modules/tsx/dist/loader.mjs --test tests/self-host.flow.mts",
+    "pretest:personal": "npm run build:relay",
+    "pretest:agent": "npm run build:relay",
+    "test:agent": "node --import ../term2/node_modules/tsx/dist/loader.mjs --test tests/agent.flow.mts",
+    "pretest:agent:nat": "npm run build:relay",
+    "test:agent:nat": "bash tests/network.sh --agent",
+    "pretest:relay": "npm run build:relay",
+    "test:relay": "TERM2_TEST_RELAY=1 node --import ../term2/node_modules/tsx/dist/loader.mjs --test tests/personal.flow.mts",
     "test:personal": "node --import ../term2/node_modules/tsx/dist/loader.mjs --test tests/personal.flow.mts",
     "test:desktop": "node --import ../term2/node_modules/tsx/dist/loader.mjs --test tests/desktop.flow.mts",
     "test:accounts": "bash tests/postgres.sh",
@@ -35,6 +44,9 @@
     "peer": "node src/peer.ts",
     "test": "node --test tests/*.test.ts",
     "test:nat": "bash tests/nat.sh",
+    "setup:network": "bash tests/network.sh --prepare",
+    "pretest:network": "npm run build:relay",
+    "test:network": "bash tests/network.sh",
     "test:term2": "node --import ../term2/node_modules/tsx/dist/loader.mjs --test tests/term2.flow.mts",
     "test:control": "node --test tests/control.flow.mts",
     "test:term2:nat": "TERM2_TEST_CONTROL_NAT=1 bash tests/nat.sh",
@@ -44,6 +56,7 @@
     "verify": "npm run check && npm run lint && npm test"
   },
   "dependencies": {
+    "@hpke/core": "1.10.1",
     "@roamhq/wrtc": "0.10.0",
     "pg": "8.23.1",
     "ws": "8.23.2"
@@ -53,6 +66,7 @@
     "@types/node": "24.19.5",
     "@types/pg": "8.23.1",
     "@types/ws": "8.18.2",
+    "esbuild": "0.25.12",
     "eslint": "10.17.0",
     "globals": "17.3.0",
     "playwright": "1.63.0",

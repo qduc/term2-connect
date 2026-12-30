@@ -27,4 +27,13 @@ src/*
 !src/channel.js
 !src/link.js
 !src/session.js
+!src/compact.js
+!src/binding.js
+!src/selection.js
+!src/ice.js
+!src/resume.js
+!src/fallback.ts
+!src/turn.ts
+!src/relay.js
 !ui.json
+!ui-legacy.json

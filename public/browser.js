@@ -1,4 +1,6 @@
 import { dial, enroll } from './session.js';
+import { selectPath } from './selection.js';
+import { snapshotCache } from './resume.js';
 
 const machine = new URLSearchParams(location.search).get('machine');
 if (machine) {
@@ -11,17 +13,20 @@ const route = sessionStorage.getItem('term2-machine') ?? '';
 const account = !!route && sessionStorage.getItem('term2-account') === route;
 async function ice() {
   if (!route) return;
-  const response = await fetch('/connect/ice', { signal: AbortSignal.timeout(5000) });
+  // A discovery outage must not prevent a LAN or authorized fallback dial.
+  const response = await fetch('/connect/ice', { signal: AbortSignal.timeout(5000) }).catch(() => null);
+  if (!response) return;
   if (response.status === 401) {
     location.assign('/account');
     throw Error('Sign in again');
   }
-  if (response.ok) return (await response.json()).stun;
+  if (response.ok) return (await response.json().catch(() => null))?.stun;
 }
-const signal = () => {
+const signal = (path = 'direct') => {
   const endpoint = new URL('/connect/signal', location.href);
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   if (route) endpoint.searchParams.set('machine', route);
+  if (path !== 'direct') endpoint.searchParams.set('path', path);
   return new WebSocket(endpoint);
 };
 const devices = new Promise((resolve, reject) => {
@@ -142,6 +147,11 @@ if (location.pathname === '/connect/devices.html')
 // Never retarget a still-open chat when navigating between machine selections.
 const selectedDevice = sessionStorage.getItem('term2-device');
 let connection, notice;
+const cache = snapshotCache();
+let limitedUntil = 0;
+window.addEventListener('online', () => {
+  void connection?.then((transport) => transport.upgrade()).catch(() => {});
+});
 let state = { name: '', status: 'connecting' };
 // The web client owns the status text and menu. Only decorate its monitor icon;
 // other shell versions keep their stock indicator if their markup differs.
@@ -183,6 +193,7 @@ function publish(update) {
 }
 window.addEventListener('term2-remote-ready', () => publish({}));
 window.__TERM2_REMOTE_DISCONNECT__ = () => {
+  cache.clear();
   void connection?.then((transport) => transport.close()).catch(() => {});
   sessionStorage.removeItem('term2-device');
   sessionStorage.removeItem('term2-account');
@@ -206,7 +217,9 @@ function show(text) {
   notice.replaceChildren(text + ' · ', link);
 }
 async function connect() {
-  publish({ status: 'connecting' });
+  if (Date.now() < limitedUntil || state.status === 'revoked') throw Error('Remote unavailable');
+  publish({ status: 'connecting', limited: false });
+  let paths = [];
   const id = selectedDevice;
   const d = account ? null : id && (await store('get', id));
   if (!account && (!d || (d.route ?? '') !== route)) {
@@ -219,24 +232,30 @@ async function connect() {
       const response = await fetch('/me', { signal: AbortSignal.timeout(5000) });
       if (response.ok) {
         const { machines } = await response.json();
-        publish({ name: machines.find((m) => m.id === route)?.name || 'Computer' });
+        const machine = machines.find((m) => m.id === route);
+        paths = machine?.paths ?? [];
+        publish({ name: machine?.name || 'Computer' });
       }
     } catch {
       /* Connection can still succeed without the name. */
     }
   }
-  const transport = await dial(
-    d,
-    signal,
-    RTCPeerConnection,
-    (revoked) => {
+  const stun = await ice();
+  const transport = await selectPath(
+    paths,
+    (_path, ended, options) =>
+      dial(d, signal, globalThis.RTCPeerConnection, ended, stun, undefined, { ...options, cache }),
+    (path) => publish({ path }),
+    (revoked, limited) => {
+      if (revoked) cache.clear();
+      if (limited) limitedUntil = Date.now() + 30000;
       if (!revoked) connection = undefined;
       if (revoked && !account && sessionStorage.getItem('term2-device') === id)
         sessionStorage.removeItem('term2-device');
-      publish({ status: revoked ? 'revoked' : 'disconnected' });
+      publish({ status: revoked ? 'revoked' : 'disconnected', path: undefined, limited });
       show(revoked ? 'Access removed' : 'Disconnected — reload to resume');
     },
-    await ice()
+    { overlap: paths.includes('websocket') }
   );
   notice?.remove();
   notice = undefined;
@@ -245,6 +264,7 @@ async function connect() {
   return transport;
 }
 export async function remote(req) {
+  req.signal.throwIfAborted();
   if (new URL(req.url).pathname === '/api/term2/lan') return new Response(null, { status: 404 });
   connection ??= connect().catch((error) => {
     connection = undefined;
@@ -254,5 +274,17 @@ export async function remote(req) {
     }
     throw error;
   });
-  return (await connection).request(req);
+  // Aborting one fetch must not cancel another stream's negotiation.
+  let abort;
+  const cancelled = new Promise((_resolve, reject) => {
+    abort = () => reject(req.signal.reason);
+    req.signal.addEventListener('abort', abort, { once: true });
+  });
+  try {
+    const link = await Promise.race([connection, cancelled]);
+    req.signal.throwIfAborted();
+    return link.request(req);
+  } finally {
+    req.signal.removeEventListener('abort', abort);
+  }
 }

@@ -1,9 +1,11 @@
+import { pack, relayEvents, replay } from './pack.ts';
+import { history } from './compact.js';
 import { link } from './link.js';
 import { permit, type RequestFrame } from './routes.ts';
 
 // Never forward HTTP credentials, redirects, or arbitrary URLs. One credit per response
 // chunk: an unread SSE response must neither grow without limit nor block other streams.
-export function bridge(channel: RTCDataChannel, origin: string) {
+export function bridge(channel: import('./channel.js').OrderedChannel, origin: string, relayed = false) {
   type Transfer = { controller: AbortController; resume?: () => void };
   const active = new Map<number, Transfer>();
   let last = 0;
@@ -54,12 +56,24 @@ export function bridge(channel: RTCDataChannel, origin: string) {
       const headers = Object.fromEntries(
         [...response.headers].filter(([key]) => key === 'content-type' || key.startsWith('x-term2-'))
       );
-      if (headers['content-type']?.includes('text/event-stream')) clearTimeout(timeout);
+      const events = headers['content-type']?.includes('text/event-stream');
+      if (events) clearTimeout(timeout);
       await wire.send({ type: 'head', id, status: response.status, headers });
       if (response.body) {
+        const compact = req.accept === 'deflate-v2' && id <= 0xffffffff;
         const decoder = new TextDecoder();
-        async function chunk(text: string) {
-          if (!text) return;
+        let dictionary = new Uint8Array();
+        async function chunk(bytes: Uint8Array, final = false, cached = false) {
+          let frame;
+          if (compact) {
+            if (!bytes.length) return;
+            frame = cached ? { type: 'reuse', id } : pack(id, bytes, dictionary);
+            dictionary = history(dictionary, bytes);
+          } else {
+            const text = decoder.decode(bytes, { stream: !final });
+            if (!text) return;
+            frame = { type: 'chunk', id, text };
+          }
           signal.throwIfAborted();
           let resume!: () => void;
           const credit = new Promise<void>((resolve) => {
@@ -69,7 +83,7 @@ export function bridge(channel: RTCDataChannel, origin: string) {
           const waitForReader = setTimeout(() => stalled.abort(), 30000);
           signal.addEventListener('abort', resume, { once: true });
           try {
-            await wire.send({ type: 'chunk', id, text });
+            await wire.send(frame);
             await credit;
             signal.throwIfAborted();
           } finally {
@@ -78,11 +92,23 @@ export function bridge(channel: RTCDataChannel, origin: string) {
             t.resume = undefined;
           }
         }
-        for await (const bytes of response.body) {
-          for (let i = 0; i < bytes.length; i += 65536)
-            await chunk(decoder.decode(bytes.subarray(i, i + 65536), { stream: true }));
+        const hint =
+          compact && req.method === 'GET' && events && /[?&]after=\d+(&|$)/.test(req.path)
+            ? req.resume
+            : undefined;
+        // The session list also changes repeatedly while a message streams.
+        // It can refresh less often than the conversation itself.
+        const list = req.path.split('?')[0] === '/api/agent/sessions/events';
+        const body =
+          relayed && events && compact ? relayEvents(response.body, list ? 1000 : 350) : response.body;
+        for await (const bytes of replay(body, hint)) {
+          if ('cached' in bytes) {
+            await chunk(bytes.cached, false, true);
+            continue;
+          }
+          for (let i = 0; i < bytes.length; i += 65536) await chunk(bytes.subarray(i, i + 65536));
         }
-        await chunk(decoder.decode());
+        await chunk(new Uint8Array(), true);
       }
       if (!signal.aborted) await wire.send({ type: 'end', id });
     } catch {

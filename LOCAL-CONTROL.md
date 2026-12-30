@@ -44,7 +44,7 @@ JSON arrays prefixed with `term2-local-v1`. A fresh challenge binds a join to ma
 device IDs. The host signs the offer including that challenge, and the client signs both
 offer and answer, binding the negotiated DTLS fingerprints. This is not an independent
 security audit or a zero-knowledge claim. SDP still discloses connection metadata.
-The WebSocket remains open for liveness and revocation, not session data. The local
+For paired devices the WebSocket carries signaling, liveness and revocation. The local
 server caps connections at 16 and pings every 15 seconds. A missed pong by the next
 interval ends the attachment. The agent need not stop when this happens.
 
@@ -59,7 +59,9 @@ removes the machine entirely. Dropping local device storage alone does not revok
 The BFF retains its own request validation, signed gateway assertions and execution policy.
 The client can read workspace/session lists, session event streams, settings projections,
 skills and models, create chats in existing workspaces, submit messages, interrupt a turn,
-answer interactions, and discover/configure model selection and reasoning effort. These
+answer interactions, remove idle chats from web history, and configure model selection
+and reasoning effort. Deletion accepts only an empty JSON object posted to the session's
+`/delete` route. The host checks workspace write access and retains the terminal log. These
 are trusted owner capabilities, **not** a sandbox for untrusted collaborators. Tool use
 and approval decisions can have real host side effects.
 
@@ -69,11 +71,50 @@ Some controls in the reused local UI remain visible but unavailable. Binary down
 image references, file previews, and full settings management are not provided by this
 adapter. No forwarding of browser auth headers, cookies, arbitrary destinations or redirects.
 
-`src/link.js` serializes JSON envelopes over `term2-bytes-v1`. Client request IDs are
+`src/link.js` serializes control envelopes over `term2-bytes-v1`. Client request IDs are
 strictly increasing per connection. `request` carries an operation, `head` precedes
 UTF-8 `chunk` frames, and `end` or `error` terminates the response. `pull` acknowledges
 consumer capacity per stream. `cancel` aborts the corresponding upstream fetch, not
 an admitted agent turn. The byte transport's ACKs are not application confirmation.
+
+A browser with raw DEFLATE support requests `deflate-v2`. Older clients and hosts
+continue using the text format. A binary chunk starts with a type byte (1 for compressed
+bytes, 2 for a compressed copy table and literals), then the request ID and original
+length as unsigned big-endian 32-bit words. The maximum expanded chunk is 64 KiB.
+`src/pack.ts` refers to long repeats within a 256 KiB history of that response.
+When full, chunks below 8 KiB advance only its 32 KiB DEFLATE tail. This keeps
+older snapshot bytes available across many small token updates. Larger chunks
+advance the whole history. Peers must agree on the history rule before sending
+copy references.
+`src/compact.js` reconstructs the DEFLATE dictionary locally and checks sizes and copy
+ranges before granting another credit. Requests, streams and directions never share
+compression history. Compression still exposes length changes to a traffic observer.
+
+Only compact SSE responses on a relay combine adjacent reads. After a quiet
+period the first bytes go out immediately. During a burst the host groups up
+to 256 reads or 64 KiB for at most 350 ms on the conversation stream and
+one second on the session list. It retains at most one read beyond a batch.
+Events stay byte-for-byte ordered, including a buffered prefix received before
+the upstream fails. Aborting the HTTP request cancels the underlying read.
+This reduces the number of encrypted records, acknowledgements and credits
+needed for a streamed response. Direct WebRTC and finite responses bypass it.
+
+With a compatible Term2 build the remote browser selects `agent-view-v1` on
+the session events route. The workstation sends recent prompts and answers,
+status and a decision when one is waiting. Tool inputs and outputs stay local
+by default, except for necessary approval details. The user can select an
+individual `agent-detail-v1` page on the same authorized route. A new
+attachment reads the current state and does not replay missed tool traffic.
+The host and browser implement this selection. The coordinator cannot inspect
+it or enforce a content filter on the encrypted stream. A trusted older
+browser can still request native events under the existing grant.
+
+For a direct-wire-v2 session stream, `src/resume.js` retains one snapshot up to
+512 KiB in page memory. Only the matching path, parameters and cursor can offer its
+size and SHA-256 digest inside an encrypted GET. The host compares the actual opening
+bytes before sending `reuse`. A matching cursor alone is insufficient. An early
+`: connected` comment still passes immediately. A changed or missing snapshot, a
+reload, or a cache miss uses ordinary delivery. Nothing is persisted at the coordinator.
 
 * 30 concurrent client requests, 32 host transfers, at most 64 queued messages / 8 MiB
   in the application sender. POST bodies are limited to 1,048,576 JS string code units.
@@ -138,7 +179,7 @@ the grant and peer, not the agent. A reconnect starts with fresh authorization.
 Manual hosts never send that challenge field or accept this combined sequence.
 
 For online account hosts, **Test connection** on the account page starts
-one disposable attachment using the same signed exchange as **Open**.
+the same path selection and signed exchanges as **Open**, with a fresh grant for each attempt.
 The test closes the channel without sending any application requests.
 The browser displays timings, candidate types and protocols from the signed
 offer and answer, connection states, numeric error codes and sampled ICE
@@ -151,8 +192,8 @@ A `srflx` candidate on each side shows that both discovered mapped addresses.
 Repeated ICE checks without replies suggest a blocked path but cannot identify
 a specific firewall or prove that the host received the answer.
 
-Both peers send their current description after ICE gathering completes or three
-seconds, whichever comes first. With STUN enabled, some interfaces returned
+Both peers send their current description at gathering completion, 300 ms after
+a usable mapped or relay candidate, or after three seconds, whichever comes first. With STUN enabled, some interfaces returned
 usable candidates immediately while another held the completion event past the
 browser's connection deadline. In this non-trickle protocol, waiting indefinitely
 can prevent the other peer from ever seeing an offer. A reachable STUN service
@@ -162,6 +203,67 @@ New Term2 builds advertise `request-v1` in their HTML. The exported shell marks
 remote mode and injects the request adapter before hydration. Only legacy builds
 without the marker need the fetch interception fallback. The host still enforces
 the limited BFF route set, including for account-authorized connections.
+
+### Account connection paths
+
+`src/selection.js` tries direct WebRTC first. An account uplink must advertise
+`x-term2-fallback: 1` for `/me` to include the machine's optional `paths`. The
+coordinator rechecks the owner, session and live host capability for each
+`/connect/signal?machine=…&path=turn` or `path=websocket` connection. Manual pairing
+keeps the original direct transcript. Neither relay is enabled by default. Set
+`TERM2_CONNECT_DIRECT_ONLY=1` on a personal server to refuse both.
+
+When an account offers encrypted WebSocket routing, the application gives
+each available path a 2.5-second head start. Completing account enrollment
+within this window restarts it once to allow ICE checks on slow links. A
+failed attempt releases the wait immediately. The first authenticated path wins.
+Only that path receives application requests. Cancel other negotiations.
+Revocation stops the whole selection. A capacity refusal blocks additional
+starts while previously admitted attempts can still succeed. The normal
+backoff applies if none succeeds. Slow connections can spend a fallback
+start even if a preferred path wins. Connection diagnostics try paths
+serially so their ICE observations belong to one attempt at a time.
+
+1. Direct attempts use host addresses and optional STUN. If another path is
+   available, spend at most 8.5 seconds on negotiation and allow 2.5 seconds
+   for checks after exchanging descriptions.
+2. When configured, TURN uses a new signed WebRTC attachment with relay-only
+   ICE at both ends. Each side gets a separate 10-minute coturn REST credential.
+   The issuer uses a random name and keeps the shared secret on the coordinator.
+   TURN carries encrypted DTLS traffic. Its operator must limit allocations,
+   bandwidth and eligible peers separately.
+3. The last option uses the existing outbound WSS connections. The two
+   endpoints establish independent [RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html)
+   HPKE Base contexts with P-256, HKDF-SHA256 and AES-128-GCM via `@hpke/core`.
+   Path-specific ECDSA signatures cover the fresh challenge, machine and grant,
+   both recipient keys and encapsulations across join, offer and answer.
+   The authenticated empty first record confirms host acceptance. Subsequent
+   records carry a channel frame or a four-byte response credit. The host uplink
+   prepends the coordinator-assigned 36-byte attachment ID. Browsers cannot
+   specify another recipient. Unauthenticated or malformed records close the link.
+
+The coordinator forwards ciphertext, sees sizes, timing and signaling metadata,
+and controls account admission and browser code. Treat it as trusted. The relay
+has no host API, durable queue, keys for decrypting the session, or retry authority.
+All paths use the same host route checks. On a relay the browser tries a fresh
+direct connection on a network-online event or after about a minute. Failed
+probes back off to five minutes with jitter. An authenticated direct path takes
+new requests, finite responses finish on the old one and subscriptions reopen
+with a fresh agent view or the native stream's last observed cursor.
+The selector never reissues a POST. Reconnect
+after an interrupted write can still require checking the actual chat history.
+
+`src/fallback.ts` charges WebSocket record bytes plus the routing ID in both
+directions. A machine shares 16 KiB/s with a 512 KiB burst across uplinks and
+tabs. The process shares 512 KiB/s with a 2 MiB burst. Both fallback types share
+8 starts per machine with one replenished every 10 seconds and 64 starts across
+the process with two replenished per second. WebSocket pacing allows 32 queued
+records or 272 KiB per attachment for at most 11 seconds, below the 15-second
+ACK deadline. Overload closes the affected attachment with 4008 and the page
+backs off for 30 seconds. Signaling, static assets, TURN, IP and TLS overhead
+are outside that byte budget. The process still caps active sockets at 256.
+Large or sustained transfers can exceed deadlines. Size capacity with real
+egress counters, including the first web app load and reconnects.
 
 The SQLite authority uses the Node 24 built-in driver, WAL, transactional schema versioning
 and a separate exclusive SQLite lock for one coordinator per data directory. A CLI-only

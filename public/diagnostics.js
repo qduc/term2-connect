@@ -1,4 +1,5 @@
 import { dial } from './connect/session.js';
+import { selectPath } from './connect/selection.js';
 
 // Retain only the transport and candidate type from the signed descriptions.
 function candidates(sdp) {
@@ -10,7 +11,7 @@ function candidates(sdp) {
   return [...types].join(', ') || 'none';
 }
 
-export async function diagnose(machine) {
+export async function diagnose(machine, paths = []) {
   const dialog = document.querySelector('#diagnostics');
   const status = dialog.querySelector('p');
   const report = dialog.querySelector('pre');
@@ -89,7 +90,6 @@ export async function diagnose(machine) {
   }
   const diagnostics = {
     step,
-    end,
     observe(pc, ws) {
       peer = pc;
       ws.onopen = () => step('Signaling open');
@@ -115,18 +115,50 @@ export async function diagnose(machine) {
     const { stun } = await response.json();
     set('STUN', stun ? 'configured' : 'off');
     stage = 'Could not start WebRTC';
-    const signal = () => {
+    const signal = (path) => {
       cancel.signal.throwIfAborted();
       const url = new URL('/connect/signal', location.href);
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       url.searchParams.set('machine', machine);
+      if (path !== 'direct') url.searchParams.set('path', path);
       socket = new WebSocket(url);
       return socket;
     };
-    const channel = await dial(null, signal, RTCPeerConnection, () => {}, stun, diagnostics);
+    const names = {
+      direct: 'Direct WebRTC',
+      turn: 'Encrypted TURN relay',
+      websocket: 'Encrypted WebSocket relay',
+    };
+    const channel = await selectPath(
+      paths,
+      (path, ended, options) => {
+        cancel.signal.throwIfAborted();
+        clearInterval(timer);
+        peer = undefined;
+        const label = names[path];
+        set(label, 'Trying…');
+        stage = 'Could not connect';
+        return dial(
+          null,
+          signal,
+          globalThis.RTCPeerConnection,
+          ended,
+          stun,
+          {
+            ...diagnostics,
+            end(reason) {
+              set(label, reason);
+            },
+          },
+          { ...options, signal: cancel.signal }
+        );
+      },
+      (path) => set(names[path], 'Connected'),
+      () => {}
+    );
     try {
-      step('Data channel open');
-      await Promise.race([sample(), new Promise((resolve) => setTimeout(resolve, 500))]);
+      step(peer ? 'Data channel open' : 'Encrypted channel open');
+      if (peer) await Promise.race([sample(), new Promise((resolve) => setTimeout(resolve, 500))]);
       end('Test complete', true);
     } finally {
       channel.close();

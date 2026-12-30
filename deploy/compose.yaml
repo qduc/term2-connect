@@ -33,6 +33,9 @@ services:
       GITHUB_IDS: ${GITHUB_IDS:?Allowed numeric GitHub IDs required}
       CONNECT_ORIGIN: https://${CONNECT_DOMAIN:?Domain required}
       STUN_URL: ${STUN_URL:-}
+      CONNECT_RELAY: ${CONNECT_RELAY:-0}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET_FILE: ${TURN_SECRET_FILE:-}
     secrets: [db_password, oauth_secret]
     healthcheck:
       test: ['CMD','node','-e',"require('http').get({host:'127.0.0.1',port:8790,path:'/healthz',headers:{host:new URL(process.env.CONNECT_ORIGIN).host}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]

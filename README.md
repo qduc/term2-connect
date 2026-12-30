@@ -1,15 +1,15 @@
 # Term2 Connect — Remote Control preview
 
 **Run your own coordinator or use a managed one.** Both use the same browser client,
-WebRTC transport, host authorization and Term2 runtime. You provide the development
+direct-first transport, host authorization and Term2 runtime. You provide the development
 machine and its AI provider. There is no subscription check, external login or
 Term2-operated control plane required to self-host. No paid service is live yet.
 
 ### Personal server (matching Term2 preview required)
 
-**Using the hosted service?** Start with the [phone setup guide](https://qduc.github.io/term2/remote/connect/). Run `term2 --server`, opt in and confirm the matching code in your own GitHub account. Scan the account QR code on your phone or [open Term2 Connect](https://connect.term2.dev/account), sign in with the same account and choose **Open**. Keep the computer awake and the server running. The hosted service uses Cloudflare STUN by default to discover public addresses. Cloudflare sees the source IP and port during discovery. Terminal traffic travels directly between devices. Direct WebRTC connections may fail on restrictive networks; there's no TURN relay fallback.
+**Using the hosted service?** Start with the [phone setup guide](https://qduc.github.io/term2/remote/connect/). Run `term2 --server`, opt in and confirm the matching code in your own GitHub account. Scan the account QR code on your phone or [open Term2 Connect](https://connect.term2.dev/account), sign in with the same account and choose **Open**. Keep the computer awake and the server running. The hosted service uses Cloudflare STUN by default to discover public addresses. Cloudflare sees the source IP and port during discovery. The browser tries direct WebRTC first. This checkout also supports optional encrypted fallbacks for compatible personal servers. Availability depends on the deployed coordinator. Use **Test connection** on the account page to see which path works.
 
-**Using your own coordinator?**
+**Using your own coordinator?** See [optional account fallbacks](SELF-HOST.md#optional-account-fallbacks) to enable a separately operated TURN service or bounded WebSocket forwarding. Both default to off. Set `TERM2_CONNECT_DIRECT_ONLY=1` on a personal server to require a direct connection.
 
 With this coordinator and a Term2 build that lists `--login-connect` in its help,
 configure a provider and workspace locally, then on the computer to control:
@@ -29,7 +29,7 @@ keep using manual pairing below if you want separately approved devices.
 **Remove** revokes the machine at the coordinator. No public host port is needed.
 
 For cross-repo verification build the sibling Term2 with `pnpm build && pnpm prepack`,
-then run `npm run test:personal` here. CI and the self-host image pin Term2 2.8.0.
+then run `npm run test:personal` here. CI and the self-host image pin Term2 2.16.0.
 See [managed releases](deploy/managed.md) for the tag-based production rollout.
 
 ### Quick start: self-host without GitHub or PostgreSQL
@@ -48,7 +48,7 @@ in one private volume. The first build downloads packages and Term2 sources. No 
 image, domain, OAuth application, payment or managed database is required. The default
 port is **loopback only**; never forward plain HTTP onto a public network.
 
-Run the packaged Term2 web client over a signed WebRTC connection, with a separate
+Run the packaged Term2 web client over an authenticated connection, with a separate
 connector process per device. The existing Term2 daemon owns sessions, approvals,
 provider access and work. The coordinator, connectors and machines in this preview
 belong to **one trusted local OS user** in local mode. The separate **account mode**
@@ -98,7 +98,8 @@ Then use `enable` or `pair` below. Use the returned port **8790** for the browse
 repository. Both files are deliberately created exclusively, not overwritten. Use
 `CONNECT_UI` on the edge and `CONNECT_TOKEN_FILE` on both processes for alternative
 paths. To run the edge from a minimal directory, copy `package.json`, `public/`,
-`src/{edge,rendezvous,shell}.ts`, `src/{channel,link,session}.js` and the exported UI,
+`src/{edge,rendezvous,shell}.ts`, the shared browser modules listed by
+`browserServer` in `src/shell.ts` and the exported UI,
 install the pinned `ws` dependency and provision the link secret separately. This is
 not a public deployment recipe.
 
@@ -204,6 +205,77 @@ test-pipe reset is expected; recovery requires a fresh connection and a complete
 
 See [the trust and transport contract](LOCAL-CONTROL.md) for limitations and the work
 required before separating the cloud coordinator from the host.
+
+## Remote agent benchmark
+
+With a sibling Term2 build supporting `agent-view-v1`, build its CLI and UI
+with `pnpm build && node scripts/build-web.mjs`. These tests use a disposable
+home, a loopback model double and Chromium. The quick test refuses the direct
+signaling socket. The Linux two-router variant blocks peer and TURN traffic
+in the lab so real negotiation selects the encrypted WebSocket path.
+No hosted account or public network is needed.
+
+| Command | Browser behavior |
+| --- | --- |
+| `npm run test:agent` | Release provider steps immediately, leave twice, return for the decision and result |
+| `TERM2_TEST_AGENT_MINUTES=30 npm run test:agent` | Pace the same work across 30 minutes |
+| `TERM2_TEST_AGENT_WATCH=1 TERM2_TEST_AGENT_MINUTES=30 npm run test:agent` | Watch continuously for 30 minutes, including idle periods |
+| `npm run test:agent:nat` | Run the same journey behind two NATs with outbound HTTPS only. Requires the offline lab below |
+| `TERM2_TEST_SOAK=1 npm run test:agent:nat` | Measure five minutes of workstation presence with all pages closed before starting the journey |
+| `TERM2_TEST_AGENT_MINUTES=30 npm run test:agent:nat` | Pace the two-router journey over 30 minutes and include liveness while the phone is away |
+
+The fixture reads 200 files with 100 real shell calls. It verifies 50,000,000
+bytes of local output and one approved operation. Markers in decoded browser
+responses catch disclosures. The 256 KiB test budget counts encrypted binary
+frames in both directions, excluding account traffic, signaling, static UI,
+WebSocket/TLS headers and the coordinator's routing ID. The meter adds a
+test hook to the received browser transport script to count decoded bytes
+without copying the transcript. The lab also reports time from opening the
+machine to the composer and IP byte counters including UI delivery, setup
+and both ends of the relay. Those totals overlap the application count.
+
+After the measurement, a separate inspection checks paging, keyboard access
+and explicit retrieval. The terminal resumes the conversation and sends a
+follow-up visible on the phone. The phone stops a terminal retry before the
+first token. A delayed send receipt checks that the next draft stays editable
+until the send button is ready again. Lost submissions exercise explicit
+retry with the same request ID, admission while away, switching chats and
+returning a message to a draft.
+
+## Offline two-router lab
+
+Use a sibling Term2 build with account fallback support and a current browser UI.
+Run `npm run test:relay` to exercise encrypted fallback with direct signaling refused.
+The lab runs the packaged host with a scripted provider and an unmodified
+Chromium browser behind two independent Linux NAT routers. A fifth namespace
+holds the coordinator, a throwaway TLS certificate, and a local Pion STUN/TURN
+server. The lab WAN has no physical interface or default route. Changes to
+forwarding, filtering and delay exist only inside these namespaces.
+
+Linux needs unprivileged user and network namespaces, Bash, util-linux, iproute2
+including `tc` with netem, iptables with conntrack, OpenSSL, Go 1.23+ and the
+Playwright Chromium installation. After the normal sibling and Node setup,
+`npm run setup:network` prepares and verifies the Go modules under `node_modules`.
+It may download dependencies on a fresh machine. A populated local Go cache also
+works. The test itself disables Go downloads.
+
+| Command | Evidence |
+| --- | --- |
+| `npm run test:network` | Direct across two NATs, destination-dependent ports forcing TURN/UDP, TCP-only TURN, HTTPS/WSS only, interruption during a write, conversation recovery and switching back to direct. |
+| `TERM2_TEST_SOAK=1 npm run test:network` | Measure idle bytes and wait for a scheduled direct retry without an online event. |
+| `TERM2_TEST_SOAK=turn npm run test:network` | Also keep TURN active past the ten-minute credential lifetime and send another turn. |
+| `TERM2_TEST_TURN_OPEN=host npm run test:network` | Keep both TURN listeners reachable from the host while the browser loses UDP and then all TURN access. Use `browser` to reverse the restriction. |
+| `TERM2_TEST_HOP_MS=30 npm run test:network` | Add 30 ms at each hop for a 120 ms peer round trip. Accepts 1–99 ms per hop. Test and protocol deadlines stay fixed. |
+| `npm run test:relay` | Separate browser test of diagnostics, discovery failure, coordinator restart, reload, and revocation with direct signaling refused. |
+
+The default routers add 28 ms to the peer round trip. The lab closes the separate
+enrollment tab before measuring chat so its five-second presence polls stay out
+of the packet counts. The test logs byte counts and timings,
+never prompts or negotiated descriptions. `Traffic` counts browser-side binary
+WebSocket payloads in both directions. The packet counters also include headers,
+TLS, static assets, signaling and network retries. Treat these as separate
+measurements. These scenarios do not reproduce a particular enterprise proxy,
+carrier or cloud browser policy.
 
 ## Original direct path experiment
 
