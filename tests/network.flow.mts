@@ -1,61 +1,37 @@
 import '../../term2/tests/helpers/isolate-test-env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { writeFile, readFile } from 'node:fs/promises';
-import { createHash, randomBytes, X509Certificate } from 'node:crypto';
-import { join, resolve } from 'node:path';
-import { execFile, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
-import { chromium } from 'playwright';
+import { chromium, type WebSocket } from 'playwright';
 import { launchWebApp } from '../../term2/tests/web-client/browser/launch.ts';
 import { ownerCode } from '../src/owner.ts';
+import { control, counters, dist, launchNetworkBrowser, networkOrigin as origin } from './network-lab.mts';
 
 const long = process.env.TERM2_TEST_SOAK === 'turn';
 const soak = long || process.env.TERM2_TEST_SOAK === '1';
+const hopMs = Number(process.env.TERM2_TEST_HOP_MS ?? 7);
+// The 99 ms journey can take almost three minutes before adding the idle
+// interval and scheduled retry. Keep the regular journey's original limit.
+const suiteTimeout = (long ? 885000 : 198000) + (soak && hopMs > 30 ? 120000 : 0);
 const root = process.env.TERM2_TEST_LAB!;
-const ip = '203.0.113.10';
-const origin = 'https://' + ip;
 const run = promisify(execFile);
-async function control(request: string) {
-  await writeFile(join(root, 'io/request'), request + '\n');
-  return readFile(join(root, 'io/result'), 'utf8');
-}
-async function counters() {
-  const output = await control('counters');
-  return Object.fromEntries(
-    [...output.matchAll(/^\s*\d+\s+(\d+).*?\/\* (\w+) \*\//gm)].map(([, bytes, key]) => [key, Number(bytes)])
-  );
-}
 
 test(
   'two NAT gateways, TURN over UDP or TCP, HTTPS-only chat and path recovery',
-  { timeout: long ? 885000 : 198000 },
+  { timeout: suiteTimeout },
   async (t) => {
     const bundle = join(root, 'ui.json');
-    const cli = resolve('../term2/dist/cli.js');
+    const cli = join(dist, 'cli.js');
     const cert = join(root, 'cert');
-    const spki = new X509Certificate(readFileSync(cert)).publicKey.export({ type: 'spki', format: 'der' });
-    const pin = createHash('sha256').update(spki).digest('base64');
-    await run(process.execPath, ['src/export-ui.ts', bundle], { timeout: 15000 });
-    const edge = spawn('nsenter', ['-t', '1', '-n', process.execPath, 'tests/network-edge.mts'], {
-      stdio: ['pipe', 'pipe', 'inherit'],
+    await run(process.execPath, ['src/export-ui.ts', bundle], {
+      timeout: 15000,
+      env: { ...process.env, TERM2_DIST: dist },
     });
-    t.after(() => {
-      edge.stdin!.end();
-    });
-    await Promise.race([
-      once(edge.stdout!, 'data'),
-      once(edge, 'exit').then(() => {
-        throw Error('Coordinator stopped');
-      }),
-    ]);
-    const browser = await chromium.launch({
-      executablePath: resolve('tests/net-browser.sh'),
-      env: { ...process.env, TERM2_TEST_CHROMIUM: chromium.executablePath() },
-      args: ['--ignore-certificate-errors-spki-list=' + pin],
-    });
+    const browser = await launchNetworkBrowser((fn) => t.after(fn));
     t.after(() => browser.close());
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
     const admin = await context.newPage();
@@ -119,12 +95,14 @@ test(
       const page = await context.newPage();
       page.setDefaultTimeout(35000);
       const paths: string[] = [];
+      const attempts: { opened: number; socket: WebSocket }[] = [];
       let encrypted = 0,
         plaintext = false;
       const errors: string[] = [];
       page.on('websocket', (ws) => {
         const path = new URL(ws.url()).searchParams.get('path') ?? 'direct';
         paths.push(path);
+        attempts.push({ opened: performance.now(), socket: ws });
         const measure = ({ payload }: { payload: string | Buffer }) => {
           if (typeof payload !== 'string') encrypted += payload.length;
           if (
@@ -148,14 +126,24 @@ test(
       const boot = await counters();
       console.log('Connection', JSON.stringify({ mode, active, paths, ms: ready - start, encrypted, boot }));
       assert.equal(active, mode === 'direct' ? 'direct' : mode === 'https' ? 'websocket' : 'turn');
-      assert.deepEqual(
-        paths,
-        mode === 'direct'
-          ? ['direct']
-          : mode === 'https'
-            ? ['direct', 'turn', 'websocket']
-            : ['direct', 'turn']
-      );
+      const order = ['direct', 'turn', 'websocket'];
+      const winner = order.indexOf(active);
+      assert.deepEqual(paths, order.slice(0, paths.length));
+      assert.equal(paths[winner], active);
+      // At ordinary latency a healthy path should need no speculative start.
+      // At high latency a winner may outlive its head start. In that case
+      // require a real delay and cancellation of every losing attachment.
+      if (hopMs <= 7) assert.equal(paths.length, winner + 1);
+      if (attempts.length > winner + 1)
+        assert.ok(attempts[winner + 1].opened - attempts[winner].opened >= 2200);
+      if (mode === 'https') {
+        const budget = hopMs <= 30 ? 8000 : 10500;
+        assert.ok(attempts[2].opened - attempts[0].opened < budget);
+      }
+      for (const [i, { socket }] of attempts.entries()) {
+        if (i !== winner && !socket.isClosed()) await socket.waitForEvent('close', { timeout: 5000 });
+      }
+      assert.ok(!attempts[winner].socket.isClosed());
       assert.ok(boot.httpsIn > 0 && boot.httpsOut > 0);
       if (mode === 'direct' || mode === 'symmetric') assert.ok(boot.peer > 0 && boot.udpIn > 0);
       if (mode === 'tcp') {
@@ -174,6 +162,7 @@ test(
         assert.equal(app.model.turn(prompt).length, 1);
       }
       await chat('hello ' + mode, 'Verified ' + mode);
+      if (mode !== 'https') assert.equal(encrypted, before);
       const usage = await counters();
       console.log(
         'Chat',
@@ -230,35 +219,43 @@ test(
         assert.ok(cost['short again'] <= 5 * 1024);
         assert.ok(cost['sixty four kib'] <= 80 * 1024);
         assert.equal(plaintext, false);
-        await counters();
-        const idle = Date.now(),
-          startBytes = encrypted;
-        if (soak) {
-          // Isolate steady-state traffic from the later direct probe.
-          await page.waitForTimeout(40000);
-          assert.equal(await current(), 'websocket');
-          const usage = await counters();
+        async function upgrade(scheduled: boolean) {
+          await counters();
+          const idle = Date.now(),
+            startBytes = encrypted;
+          if (scheduled) {
+            // Isolate steady-state traffic from the later direct probe.
+            await page.waitForTimeout(40000);
+            assert.equal(await current(), 'websocket');
+            const usage = await counters();
+            console.log(
+              'Idle',
+              JSON.stringify({ ms: Date.now() - idle, bytes: encrypted - startBytes, usage })
+            );
+            assert.ok(encrypted > startBytes && encrypted - startBytes <= 768);
+          }
+          assert.equal((await control('direct')).trim(), 'ok');
+          if (!scheduled) await page.evaluate(() => window.dispatchEvent(new Event('online')));
+          await page.waitForFunction(() => window.__TERM2_REMOTE_STATE__?.path === 'direct', null, {
+            timeout: scheduled ? 50000 : 15000,
+          });
+          const elapsed = Date.now() - idle;
           console.log(
-            'Idle',
-            JSON.stringify({ ms: Date.now() - idle, bytes: encrypted - startBytes, usage })
+            'Upgrade',
+            JSON.stringify({
+              scheduled,
+              ms: elapsed,
+              idleBytes: encrypted - startBytes,
+              usage: await counters(),
+            })
           );
-          assert.ok(encrypted > startBytes && encrypted - startBytes <= 768);
+          if (scheduled) {
+            assert.ok(elapsed > 40000, 'Expected scheduled retry');
+            // Allow for tick alignment when less than a full minute has elapsed.
+            assert.ok(encrypted - startBytes <= 1024 * Math.ceil(elapsed / 60000));
+          }
         }
-        assert.equal((await control('direct')).trim(), 'ok');
-        if (!soak) await page.evaluate(() => window.dispatchEvent(new Event('online')));
-        await page.waitForFunction(() => window.__TERM2_REMOTE_STATE__?.path === 'direct', null, {
-          timeout: soak ? 50000 : 15000,
-        });
-        const elapsed = Date.now() - idle;
-        console.log(
-          'Upgrade',
-          JSON.stringify({ soak, ms: elapsed, idleBytes: encrypted - startBytes, usage: await counters() })
-        );
-        if (soak) {
-          assert.ok(elapsed > 40000, 'Expected scheduled retry');
-          // Allow for tick alignment when less than a full minute has elapsed.
-          assert.ok(encrypted - startBytes <= 1024 * Math.ceil(elapsed / 60000));
-        }
+        await upgrade(false);
         await page.getByText(large.slice(-48)).last().waitFor();
         const recovered = encrypted;
         await chat('back online', 'Direct works again');
@@ -269,7 +266,11 @@ test(
         // A new snapshot is committed offline. The browser must discard any stale prefix.
         await message.fill('moving networks');
         await page.getByRole('button', { name: 'Send message' }).click();
-        await app.model.held('changing');
+        const admission = await Promise.race([
+          app.model.held('changing').then(() => true),
+          page.waitForTimeout(35000).then(() => false),
+        ]);
+        assert.ok(admission, 'The workstation did not admit the turn before the network change');
         assert.equal((await control('https')).trim(), 'ok');
         const changed = Date.now();
         app.model.release('changing');
@@ -281,9 +282,11 @@ test(
         await page.getByText(large.slice(-48)).last().waitFor();
         await chat('on the relay', 'Still here');
         assert.equal(app.model.turn('moving networks').length, 1);
-        assert.equal((await control('direct')).trim(), 'ok');
-        await page.evaluate(() => window.dispatchEvent(new Event('online')));
-        await page.waitForFunction(() => window.__TERM2_REMOTE_STATE__?.path === 'direct');
+        // The large replies can consume the first scheduled probe on a
+        // high-latency connection. Measure idle on the fresh relay instead.
+        if (soak) await settle();
+        await upgrade(soak);
+        await page.getByText('Still here', { exact: true }).waitFor();
       } else {
         if (mode === 'symmetric' && long) {
           // Keep the selected pair alive through allocation refresh and the

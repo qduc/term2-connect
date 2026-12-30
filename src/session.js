@@ -129,6 +129,7 @@ export async function dial(d, signal, Peer, ended, stun, diagnostics, options = 
         } else if (account && !d && nonce && m.type === 'enrolled') {
           d = { name: m.name, id: m.id, key: keys.privateKey };
           host = await importHost(m.host);
+          options.onEnrolled?.();
         } else if (m.type !== 'offer' || !nonce || !d || offered) return stop();
         const { name, id } = d;
         const bound = (action, ...rest) => fields(path, action, name, id, nonce, ...rest);

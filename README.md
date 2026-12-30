@@ -206,6 +206,42 @@ test-pipe reset is expected; recovery requires a fresh connection and a complete
 See [the trust and transport contract](LOCAL-CONTROL.md) for limitations and the work
 required before separating the cloud coordinator from the host.
 
+## Remote agent benchmark
+
+With a sibling Term2 build supporting `agent-view-v1`, build its CLI and UI
+with `pnpm build && node scripts/build-web.mjs`. These tests use a disposable
+home, a loopback model double and Chromium. The quick test refuses the direct
+signaling socket. The Linux two-router variant blocks peer and TURN traffic
+in the lab so real negotiation selects the encrypted WebSocket path.
+No hosted account or public network is needed.
+
+| Command | Browser behavior |
+| --- | --- |
+| `npm run test:agent` | Release provider steps immediately, leave twice, return for the decision and result |
+| `TERM2_TEST_AGENT_MINUTES=30 npm run test:agent` | Pace the same work across 30 minutes |
+| `TERM2_TEST_AGENT_WATCH=1 TERM2_TEST_AGENT_MINUTES=30 npm run test:agent` | Watch continuously for 30 minutes, including idle periods |
+| `npm run test:agent:nat` | Run the same journey behind two NATs with outbound HTTPS only. Requires the offline lab below |
+| `TERM2_TEST_SOAK=1 npm run test:agent:nat` | Measure five minutes of workstation presence with all pages closed before starting the journey |
+| `TERM2_TEST_AGENT_MINUTES=30 npm run test:agent:nat` | Pace the two-router journey over 30 minutes and include liveness while the phone is away |
+
+The fixture reads 200 files with 100 real shell calls. It verifies 50,000,000
+bytes of local output and one approved operation. Markers in decoded browser
+responses catch disclosures. The 256 KiB test budget counts encrypted binary
+frames in both directions, excluding account traffic, signaling, static UI,
+WebSocket/TLS headers and the coordinator's routing ID. The meter adds a
+test hook to the received browser transport script to count decoded bytes
+without copying the transcript. The lab also reports time from opening the
+machine to the composer and IP byte counters including UI delivery, setup
+and both ends of the relay. Those totals overlap the application count.
+
+After the measurement, a separate inspection checks paging, keyboard access
+and explicit retrieval. The terminal resumes the conversation and sends a
+follow-up visible on the phone. The phone stops a terminal retry before the
+first token. A delayed send receipt checks that the next draft stays editable
+until the send button is ready again. Lost submissions exercise explicit
+retry with the same request ID, admission while away, switching chats and
+returning a message to a draft.
+
 ## Offline two-router lab
 
 Use a sibling Term2 build with account fallback support and a current browser UI.
@@ -225,7 +261,7 @@ works. The test itself disables Go downloads.
 
 | Command | Evidence |
 | --- | --- |
-| `npm run test:network` | Direct across two NATs, destination-dependent ports forcing TURN/UDP, TCP-only TURN, HTTPS/WSS only, interruption during a write, cursor recovery and switching back to direct. |
+| `npm run test:network` | Direct across two NATs, destination-dependent ports forcing TURN/UDP, TCP-only TURN, HTTPS/WSS only, interruption during a write, conversation recovery and switching back to direct. |
 | `TERM2_TEST_SOAK=1 npm run test:network` | Measure idle bytes and wait for a scheduled direct retry without an online event. |
 | `TERM2_TEST_SOAK=turn npm run test:network` | Also keep TURN active past the ten-minute credential lifetime and send another turn. |
 | `TERM2_TEST_TURN_OPEN=host npm run test:network` | Keep both TURN listeners reachable from the host while the browser loses UDP and then all TURN access. Use `browser` to reverse the restriction. |

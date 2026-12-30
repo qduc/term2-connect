@@ -97,6 +97,16 @@ the upstream fails. Aborting the HTTP request cancels the underlying read.
 This reduces the number of encrypted records, acknowledgements and credits
 needed for a streamed response. Direct WebRTC and finite responses bypass it.
 
+With a compatible Term2 build the remote browser selects `agent-view-v1` on
+the session events route. The workstation sends recent prompts and answers,
+status and a decision when one is waiting. Tool inputs and outputs stay local
+by default, except for necessary approval details. The user can select an
+individual `agent-detail-v1` page on the same authorized route. A new
+attachment reads the current state and does not replay missed tool traffic.
+The host and browser implement this selection. The coordinator cannot inspect
+it or enforce a content filter on the encrypted stream. A trusted older
+browser can still request native events under the existing grant.
+
 For a direct-wire-v2 session stream, `src/resume.js` retains one snapshot up to
 512 KiB in page memory. Only the matching path, parameters and cursor can offer its
 size and SHA-256 digest inside an encrypted GET. The host compares the actual opening
@@ -201,6 +211,17 @@ coordinator rechecks the owner, session and live host capability for each
 keeps the original direct transcript. Neither relay is enabled by default. Set
 `TERM2_CONNECT_DIRECT_ONLY=1` on a personal server to refuse both.
 
+When an account offers encrypted WebSocket routing, the application gives
+each available path a 2.5-second head start. Completing account enrollment
+within this window restarts it once to allow ICE checks on slow links. A
+failed attempt releases the wait immediately. The first authenticated path wins.
+Only that path receives application requests. Cancel other negotiations.
+Revocation stops the whole selection. A capacity refusal blocks additional
+starts while previously admitted attempts can still succeed. The normal
+backoff applies if none succeeds. Slow connections can spend a fallback
+start even if a preferred path wins. Connection diagnostics try paths
+serially so their ICE observations belong to one attempt at a time.
+
 1. Direct attempts use host addresses and optional STUN. If another path is
    available, spend at most 8.5 seconds on negotiation and allow 2.5 seconds
    for checks after exchanging descriptions.
@@ -226,7 +247,8 @@ All paths use the same host route checks. On a relay the browser tries a fresh
 direct connection on a network-online event or after about a minute. Failed
 probes back off to five minutes with jitter. An authenticated direct path takes
 new requests, finite responses finish on the old one and subscriptions reopen
-from the last observed cursor. The selector never reissues a POST. Reconnect
+with a fresh agent view or the native stream's last observed cursor.
+The selector never reissues a POST. Reconnect
 after an interrupted write can still require checking the actual chat history.
 
 `src/fallback.ts` charges WebSocket record bytes plus the routing ID in both

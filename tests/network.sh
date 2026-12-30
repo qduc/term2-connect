@@ -32,6 +32,15 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=network.test \
 export TERM2_TEST_LAB="$work"
 deadline=225
 if [[ ${TERM2_TEST_SOAK:-} == turn ]]; then deadline=915; fi
+if (( TERM2_TEST_HOP_MS > 30 )); then deadline=$((deadline + 120)); fi
+export TERM2_TEST_AGENT_NAT=0
+if [[ ${1:-} == --agent ]]; then
+  [[ -z $TERM2_TEST_TURN_OPEN ]] || { echo 'The agent lab requires both TURN paths blocked' >&2; exit 2; }
+  export TERM2_TEST_AGENT_NAT=1
+  deadline=275
+  if [[ ${TERM2_TEST_AGENT_MINUTES:-} == 30 ]]; then deadline=2075; fi
+  if [[ ${TERM2_TEST_SOAK:-} == 1 ]]; then deadline=$((deadline + 300)); fi
+fi
 timeout "$deadline" unshare -Urnpf --mount-proc --kill-child bash --norc -euo pipefail -c '
   # This shell is PID 1 and owns the otherwise empty WAN network stack.
   [[ $$ == 1 && -z $(ip -4 route show) ]]
@@ -140,7 +149,9 @@ timeout "$deadline" unshare -Urnpf --mount-proc --kill-child bash --norc -euo pi
     done
   ) &
   cd - >/dev/null
-  TERM2_TEST_BROWSER_NETNS=$b nsenter -t "$h" -n node --import ../term2/node_modules/tsx/dist/loader.mjs --test tests/network.flow.mts
+  flow=tests/network.flow.mts
+  if [[ $TERM2_TEST_AGENT_NAT == 1 ]]; then flow=tests/agent.flow.mts; fi
+  TERM2_TEST_BROWSER_NETNS=$b nsenter -t "$h" -n node --import ../term2/node_modules/tsx/dist/loader.mjs --test "$flow"
   for router in "$hr" "$br"; do
     nsenter -t "$router" -n iptables -t nat -nvxL MAPPING | grep -Eq "^[[:space:]]*[1-9][0-9]* .*MASQUERADE"
   done

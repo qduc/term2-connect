@@ -254,7 +254,8 @@ async function connect() {
         sessionStorage.removeItem('term2-device');
       publish({ status: revoked ? 'revoked' : 'disconnected', path: undefined, limited });
       show(revoked ? 'Access removed' : 'Disconnected — reload to resume');
-    }
+    },
+    { overlap: paths.includes('websocket') }
   );
   notice?.remove();
   notice = undefined;
