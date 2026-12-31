@@ -51,7 +51,7 @@ the browser at page load based on the connected host's advertised support
 for the compact view. Reload after upgrading the host.
 
 Use a compatible personal server enrolled with `term2 --login-connect` or the
-interactive registration in `term2 --server`. The manual device flow in section 2
+interactive registration in `term2 --remote`. The manual device flow in section 2
 remains direct-only. Both Compose files pass the following settings to their
 coordinator. Leave them unset for direct WebRTC only.
 
@@ -100,14 +100,14 @@ node src/cli.ts link http://127.0.0.1:8790 < ~/.config/term2/link.key
 
 Use the coordinator's **HTTPS origin instead** if it isn't on this same computer.
 `link` refuses to replace an existing configuration. No token goes in command arguments.
-The connector discovers a sibling `../term2/dist` or a `term2-web` symlink in PATH.
+The connector discovers a sibling `../term2/dist` or a `term2` symlink (also `term2-web` on older releases) in PATH.
 For a nonstandard installation, set `TERM2_DIST` to the trusted directory containing
 `web.js`, `cli.js` and `web-client/.next`. To avoid checking out Connect on each host,
 run `npm ci --include=dev` and `npm pack` in a clean trusted checkout and install the resulting local tarball with
 `npm install -g /path/to/archive.tgz`. Then use `term2-connect` instead of `node src/cli.ts`.
 This is local packaging, not a published npm release.
 
-Start `term2-web --port 8787` and `node src/cli.ts serve 8788` in separate terminals.
+Start `term2 --web --port 8787` and `node src/cli.ts serve 8788` in separate terminals.
 Add a project in the **local owner UI** on port 8787. In another terminal run:
 
 ```sh

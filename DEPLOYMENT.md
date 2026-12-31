@@ -13,7 +13,7 @@ separate operator actions. Review [the trust boundaries](LOCAL-CONTROL.md) first
 The coordinator VPS runs Caddy, a Node 24 account service and PostgreSQL 16. Caddy is the
 only HTTP entry point. The application and database have **no published ports**. Optional
 coturn provides STUN only on UDP 3478. Optional TURN uses a separately operated service. The user's separate development
-machine runs `term2-web` and `term2-connect serve` on loopback and makes an outbound
+machine runs `term2 --web` and `term2-connect serve` on loopback and makes an outbound
 WSS connection. Do not expose ports 8787, 8788, 8790, PostgreSQL or the daemon's socket.
 
 * The edge sees account IDs, host names, presence, enrollment codes and negotiation metadata.

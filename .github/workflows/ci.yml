@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: qduc/term2
-          ref: 66937e4e246b7f021a63d7eafe2bea9389830d1f
+          ref: 599af85e7eb7104d101e6380980f242c9e3c8fb5
           path: term2
           persist-credentials: false
       - uses: actions/setup-node@v6

@@ -9,7 +9,7 @@ RUN node src/export-ui.ts
 
 FROM node:24-bookworm AS build-ui
 WORKDIR /term2
-RUN git init && git fetch --depth 1 https://github.com/qduc/term2.git 66937e4e246b7f021a63d7eafe2bea9389830d1f && git checkout --detach FETCH_HEAD
+RUN git init && git fetch --depth 1 https://github.com/qduc/term2.git 599af85e7eb7104d101e6380980f242c9e3c8fb5 && git checkout --detach FETCH_HEAD
 RUN npm install -g pnpm@11.7.0 && pnpm install --frozen-lockfile && pnpm build && node scripts/build-web.mjs
 WORKDIR /export
 COPY package.json ./

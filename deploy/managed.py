@@ -25,7 +25,7 @@ LIVE = Path('deploy.live')
 UI = Path('managed-ui.json')
 UI_SHA = 'af85397b02af83b53f52649cefd9dae84167dd7e1367ae2213a48eeb1452b578'
 AGENT_UI = Path('managed-agent-ui.json')
-AGENT_UI_SHA = 'ca53b1309b22b4a4cf17a6a739267a40dece8de2aa5bbcbe0b3d5e0fbe1571b9'
+AGENT_UI_SHA = '97a1ba26142369a030faf2e5d988ae6f5b650cc2f3e1d75765a251dd143ddd28'
 
 
 def run(*args, timeout=120, **options):
@@ -127,6 +127,10 @@ def stage(sha):
             # unprivileged container user to read these public application files.
             run('chmod', '-R', 'a+rX', files)
             files.rename(target)
+    # A retry can reuse a context created by an earlier operator.
+    for name, expected in [('ui-legacy.json', UI_SHA), ('ui.json', AGENT_UI_SHA)]:
+        if hashlib.sha256((target / name).read_bytes()).hexdigest() != expected:
+            raise RuntimeError(f'Unexpected staged {name} in {target}')
     # No Compose secrets or environment files in the Docker build context.
     run('docker', 'build', '--target', 'managed', '--build-arg', 'CONNECT_REVISION=' + sha,
         '-t', IMAGE + ':' + sha, target, timeout=360)
