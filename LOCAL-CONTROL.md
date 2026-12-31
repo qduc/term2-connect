@@ -141,6 +141,12 @@ from 250 ms to 10 s. A signaling outage closes affected attachments, not daemon 
 reopen the page after reconnection. There is no offline grant lease or automatic mutation
 retry. This mode does not claim that a connection survives loss of the coordinator.
 
+On a new WebRTC attachment the first GET frame has a four-second acknowledgement
+deadline, independent of the HTTP response time. If an established attachment
+drops before headers arrive, the browser can repeat the workspace list, settings
+and model catalog GETs up to twice on fresh authenticated attachments. It never
+replays a write. The session event stream handles its own reconnection.
+
 `tests/nat.sh` uses disposable Linux network namespaces. In the full product flow,
 both the browser and host reach the router's edge listener through separate test-only
 TCP adapters. UDP crosses the NAT router independently. The lab shares the filesystem
