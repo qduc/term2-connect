@@ -16,7 +16,7 @@ import { platform } from '../src/platform.ts';
 import { ownerCode } from '../src/owner.ts';
 
 test(
-  'a remote phone receives the settled Assistant answer without private text, including after reload',
+  'a remote phone retains Assistant updates and work details without private text after reload',
   { timeout: 60000 },
   async (t) => {
     const world = createWorld('t2desk');
@@ -92,9 +92,9 @@ test(
     await page.getByRole('heading', { name: 'Assistant', exact: true }).waitFor();
     await page.getByRole('textbox', { name: 'Message' }).fill('Check projects');
     await page.getByRole('button', { name: 'Send message' }).click();
-    // The compact host feed sends the settled answer, not intermediate work updates.
     const check = async () => {
       await page.getByText('Projects checked', { exact: true }).waitFor();
+      await page.getByText('Checking projects', { exact: true }).waitFor();
       assert.doesNotMatch(
         await page.locator('body').innerText(),
         /private reasoning fixture|private working text/
@@ -104,5 +104,10 @@ test(
     assert.equal(provider.requests().length, 4);
     await page.reload();
     await check();
+    await page.getByRole('button', { name: 'Open work activity' }).click();
+    await page.getByRole('button', { name: 'View activity' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: /read_file/ }).waitFor();
+    assert.doesNotMatch(await dialog.innerText(), /tell_user/);
   }
 );

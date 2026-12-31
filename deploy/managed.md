@@ -43,7 +43,7 @@ From the Connect checkout, copy the reviewed file with
 Run from ~/term2-managed. The script expects the existing project naming,
 an edge image named term2-managed-edge and its matching release-<tag> context.
 Keep `managed-ui.json` pinned to the approved Term2 2.8.0 browser export for
-older hosts. Stage the verified Term2 `599af85` export (Assistant channels) as `managed-agent-ui.json`.
+older hosts. Stage the verified Term2 `5833146` export (v2.17.0) as `managed-agent-ui.json`.
 The operator checks both hashes before building the edge. Set
 `CONNECT_LEGACY_UI=/app/ui-legacy.json` on the managed edge. Enable bounded
 WebSocket fallback with `CONNECT_RELAY=1`. Keep a backup of the prior Compose
