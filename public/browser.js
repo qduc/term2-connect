@@ -147,6 +147,7 @@ if (location.pathname === '/connect/devices.html')
 // Never retarget a still-open chat when navigating between machine selections.
 const selectedDevice = sessionStorage.getItem('term2-device');
 let connection, notice;
+let leaving = false;
 const cache = snapshotCache();
 let limitedUntil = 0;
 window.addEventListener('online', () => {
@@ -193,6 +194,7 @@ function publish(update) {
 }
 window.addEventListener('term2-remote-ready', () => publish({}));
 window.__TERM2_REMOTE_DISCONNECT__ = () => {
+  leaving = true;
   cache.clear();
   void connection?.then((transport) => transport.close()).catch(() => {});
   sessionStorage.removeItem('term2-device');
@@ -200,7 +202,10 @@ window.__TERM2_REMOTE_DISCONNECT__ = () => {
   sessionStorage.removeItem('term2-machine');
   location.replace(route ? '/account' : '/connect');
 };
-window.__TERM2_REMOTE_SWITCH__ = () => location.assign(route ? '/account' : '/connect');
+window.__TERM2_REMOTE_SWITCH__ = () => {
+  leaving = true;
+  location.assign(route ? '/account' : '/connect');
+};
 function show(text) {
   if (window.__TERM2_REMOTE_UI__) return;
   if (!notice) {
@@ -263,7 +268,10 @@ async function connect() {
   publish({ status: 'connected' });
   return transport;
 }
-export async function remote(req) {
+// The session stream reconnects itself. If its first link drops, the three
+// startup reads must also recover or the connected shell stays on Welcome.
+const startupReads = new Set(['/api/agent/workspaces', '/api/term2/settings', '/api/term2/models']);
+export async function remote(req, retries = 2) {
   req.signal.throwIfAborted();
   if (new URL(req.url).pathname === '/api/term2/lan') return new Response(null, { status: 404 });
   connection ??= connect().catch((error) => {
@@ -274,6 +282,7 @@ export async function remote(req) {
     }
     throw error;
   });
+  const attachment = connection;
   // Aborting one fetch must not cancel another stream's negotiation.
   let abort;
   const cancelled = new Promise((_resolve, reject) => {
@@ -281,9 +290,22 @@ export async function remote(req) {
     req.signal.addEventListener('abort', abort, { once: true });
   });
   try {
-    const link = await Promise.race([connection, cancelled]);
+    const link = await Promise.race([attachment, cancelled]);
     req.signal.throwIfAborted();
-    return link.request(req);
+    return link.request(req).catch((error) => {
+      if (
+        retries > 0 &&
+        attachment !== connection &&
+        !leaving &&
+        !req.signal.aborted &&
+        state.status !== 'revoked' &&
+        Date.now() >= limitedUntil &&
+        req.method === 'GET' &&
+        startupReads.has(new URL(req.url).pathname)
+      )
+        return remote(req, retries - 1);
+      throw error;
+    });
   } finally {
     req.signal.removeEventListener('abort', abort);
   }

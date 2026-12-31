@@ -156,8 +156,20 @@ for (const revoke of process.env.TERM2_TEST_RELAY === '1' ? ['relay'] : ['accoun
         await page.addInitScript(() => {
           window.addEventListener('term2-remote-ready', (event) => event.stopImmediatePropagation());
         });
+      // Lose the first startup frame on a real direct channel. The replacement
+      // attachment must restore the workspace, not just the Connected badge.
+      if (revoke === 'local')
+        await page.addInitScript(() => {
+          const send = RTCDataChannel.prototype.send;
+          RTCDataChannel.prototype.send = function () {
+            RTCDataChannel.prototype.send = send;
+            document.documentElement.dataset.droppedStartup = '1';
+          };
+        });
       await page.getByRole('link', { name: 'Open' }).click();
       await waitForWorkspace();
+      if (revoke === 'local')
+        assert.equal(await page.locator('html').getAttribute('data-dropped-startup'), '1');
       await message.fill('hello personal');
       assert.equal(await page.evaluate(() => fetch.toString().includes('[native code]')), true);
       await page.getByRole('button', { name: 'Send message' }).click();

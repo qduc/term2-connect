@@ -206,7 +206,14 @@ function client(channel, cache) {
   const pending = new Map();
   const stream = link(channel, (frame) => pending.get(frame.id)?.accept(frame));
   function send(frame, admit) {
-    stream.send(frame, admit).catch(() => stream.close());
+    // An open WebRTC channel can still lose its first request before the host
+    // receives it. Bound the first small frame's ACK, not the HTTP response.
+    const startup = frame.id === 1 && frame.type === 'request' && frame.method === 'GET' && !channel.credit;
+    const timer = startup ? setTimeout(() => stream.close(), 4000) : undefined;
+    stream
+      .send(frame, admit)
+      .catch(() => stream.close())
+      .finally(() => clearTimeout(timer));
   }
   return {
     drain() {
