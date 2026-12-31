@@ -11,7 +11,10 @@ if (activation) {
   history.replaceState(null, '', '/account');
   if (/^[A-Z2-9]{8}$/.test(activation)) sessionStorage.setItem('activation', activation);
 }
-if (location.origin !== 'https://connect.term2.dev') command.textContent += ' --origin ' + location.origin;
+if (location.origin !== 'https://connect.term2.dev') {
+  command.textContent += ' --origin ' + location.origin;
+  document.querySelector('#assistant-command').hidden = true;
+}
 document.querySelector('#copy').onclick = async () => {
   try {
     await navigator.clipboard.writeText(command.textContent);
@@ -188,7 +191,7 @@ logout.onclick = async () => {
     output.value = e.message;
   }
 };
-// Presence can change while the owner starts --server in another terminal.
+// Presence can change while the owner starts --remote in another terminal.
 const refreshPresence = () => {
   if (!document.hidden && !logout.hidden) void refresh().catch(() => {});
 };

@@ -15,7 +15,7 @@ const help = `term2-connect (local preview)
   serve [PORT]                 run loopback service (default 8788)
   link ORIGIN                  save coordinator URL and token (stdin) for subsequent launches
   install-units [DIRECTORY]    write Linux user units; does not start or enable them
-  enable NAME WEB_ORIGIN       register a trusted running term2-web and issue a key
+  enable NAME WEB_ORIGIN       register a trusted running Term2 web UI and issue a key
   pair NAME                    issue a five-minute device key
   status | devices | doctor    show hosts, grants and connector health
   revoke NAME DEVICE_ID        disconnect and forget one device

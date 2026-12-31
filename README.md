@@ -7,7 +7,7 @@ Term2-operated control plane required to self-host. No paid service is live yet.
 
 ### Personal server (matching Term2 preview required)
 
-**Using the hosted service?** Start with the [phone setup guide](https://qduc.github.io/term2/remote/connect/). Run `term2 --server`, opt in and confirm the matching code in your own GitHub account. Scan the account QR code on your phone or [open Term2 Connect](https://connect.term2.dev/account), sign in with the same account and choose **Open**. Keep the computer awake and the server running. The hosted service uses Cloudflare STUN by default to discover public addresses. Cloudflare sees the source IP and port during discovery. The browser tries direct WebRTC first. This checkout also supports optional encrypted fallbacks for compatible personal servers. Availability depends on the deployed coordinator. Use **Test connection** on the account page to see which path works.
+**Using the hosted service?** Start with the [phone setup guide](https://qduc.github.io/term2/remote/connect/). Run `term2 --remote` for coding or `term2 assistant --remote` for your personal desk (`term2 --server` for coding on older releases), opt in and confirm the matching code in your own GitHub account. Scan the account QR code on your phone or [open Term2 Connect](https://connect.term2.dev/account), sign in with the same account and choose **Open**. Keep the computer awake and the server running. The hosted service uses Cloudflare STUN by default to discover public addresses. Cloudflare sees the source IP and port during discovery. The browser tries direct WebRTC first. This checkout also supports optional encrypted fallbacks for compatible personal servers. Availability depends on the deployed coordinator. Use **Test connection** on the account page to see which path works.
 
 **Using your own coordinator?** See [optional account fallbacks](SELF-HOST.md#optional-account-fallbacks) to enable a separately operated TURN service or bounded WebSocket forwarding. Both default to off. Set `TERM2_CONNECT_DIRECT_ONLY=1` on a personal server to require a direct connection.
 
@@ -15,14 +15,14 @@ With this coordinator and a Term2 build that lists `--login-connect` in its help
 configure a provider and workspace locally, then on the computer to control:
 
 ```sh
-term2 --server --origin https://connect.example.org --name workstation
+term2 --remote --origin https://connect.example.org --name workstation
 ```
 
 Substitute your trusted origin. Choose remote access when asked. Sign in in the
 browser that opens, or visit `/account` and enter the CLI's code under **Connect
 a computer**. Check the name and code before confirming. For unattended startup,
 enroll first with `term2 --login-connect` using the same flags, then start
-`term2 --server`. **Open** connects a signed-in browser without
+`term2 --remote`. **Open** connects a signed-in browser without
 another code. This explicitly trusts the coordinator to admit that account;
 keep using manual pairing below if you want separately approved devices.
 `term2 --logout-connect` forgets the local credential and disconnects attachments;
@@ -30,6 +30,8 @@ keep using manual pairing below if you want separately approved devices.
 
 For cross-repo verification build the sibling Term2 with `pnpm build && pnpm prepack`,
 then run `npm run test:personal` here. CI and the self-host image pin Term2 2.16.0.
+The remote Assistant uses the host's compact transcript: it shows the settled answer for each turn. To follow intermediate Assistant messages, use the terminal or `term2 assistant --web` on the host.
+
 See [managed releases](deploy/managed.md) for the tag-based production rollout.
 
 ### Quick start: self-host without GitHub or PostgreSQL
@@ -67,7 +69,7 @@ IDs or explicitly opt into self-service as described in DEPLOYMENT.md. Do not ex
 
 `npm run test:self-host` exercises the SQLite journey with the sibling build and an
 isolated provider. `npm run test:install` repeats it using a private CLI archive installed
-in a temporary prefix, with `term2-web` discovered via PATH. For the GitHub account tests
+in a temporary prefix, with `term2` discovered via PATH. For the GitHub account tests
 install PostgreSQL 16 server/client utilities (`initdb`, `pg_ctl`,
 `pg_dump`, `pg_restore`, `psql`) and run as a non-root user. `npm run test:accounts` uses
 a temporary Unix-socket-only cluster and a local GitHub double. `npm run test:accounts:term2`
@@ -89,7 +91,7 @@ npm run export:ui
 node -e "const fs=require('node:fs');fs.writeFileSync('link.key',require('node:crypto').randomBytes(32).toString('base64url'),{mode:0o600,flag:'wx'})"
 # Terminal A, using the exported ui.json and the same private link.key:
 npm run edge
-# Terminal B, alongside the existing owner term2-web:
+# Terminal B, alongside the existing owner term2 --web:
 CONNECT_EDGE=http://127.0.0.1:8790 node src/cli.ts serve 8788
 ```
 
@@ -111,7 +113,7 @@ or use an existing matching build. Install this repo with `npm ci --include=dev`
 Run each command from `term2-connect`. No package publication or global install required.
 
 ```sh
-# Terminal 1: or reuse an already running, trusted loopback term2-web
+# Terminal 1: or reuse an already running, trusted loopback term2 --web
 node ../term2/dist/web.js --port 8787
 
 # Terminal 2: independent control service, NOT the echo probe

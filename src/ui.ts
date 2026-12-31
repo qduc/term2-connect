@@ -11,12 +11,14 @@ export function term2Dist() {
   if (existsSync(join(sibling, 'web.js'))) return sibling;
   for (const dir of (process.env.PATH ?? '').split(delimiter)) {
     if (!dir.startsWith('/')) continue;
-    const launcher = join(dir, 'term2-web');
-    if (!existsSync(launcher)) continue;
-    const dist = dirname(realpathSync(launcher));
-    if (existsSync(join(dist, 'web.js')) && existsSync(join(dist, 'cli.js'))) return dist;
+    for (const name of ['term2', 'term2-web']) {
+      const launcher = join(dir, name);
+      if (!existsSync(launcher)) continue;
+      const dist = dirname(realpathSync(launcher));
+      if (existsSync(join(dist, 'web.js')) && existsSync(join(dist, 'cli.js'))) return dist;
+    }
   }
-  throw Error('Install term2-web or set TERM2_DIST to the trusted distribution directory');
+  throw Error('Install @qduc/term2 or set TERM2_DIST to the trusted distribution directory');
 }
 
 // Render the trusted installed UI once, without gateway keys. A registered host must
@@ -26,7 +28,7 @@ export async function prepareUI() {
   const cwd = join(dist, 'web-client');
   const root = join(cwd, '.next', 'static');
   if (!existsSync(join(cwd, '.next', 'BUILD_ID')))
-    throw Error('Build term2-web or set TERM2_DIST to the trusted distribution directory');
+    throw Error('Build the Term2 web UI or set TERM2_DIST to the trusted distribution directory');
   const next = createRequire(join(dist, 'web.js')).resolve('next/dist/bin/next');
   const child = spawn(process.execPath, [next, 'start', '--hostname', '127.0.0.1', '--port', '0'], {
     cwd,
