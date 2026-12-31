@@ -25,7 +25,7 @@ LIVE = Path('deploy.live')
 UI = Path('managed-ui.json')
 UI_SHA = 'af85397b02af83b53f52649cefd9dae84167dd7e1367ae2213a48eeb1452b578'
 AGENT_UI = Path('managed-agent-ui.json')
-AGENT_UI_SHA = '97a1ba26142369a030faf2e5d988ae6f5b650cc2f3e1d75765a251dd143ddd28'
+AGENT_UI_SHA = 'b63e25b6772736e10050c8b0a9d5c2fc836b18a4acca3d68a04a40a8356d25b3'
 
 
 def run(*args, timeout=120, **options):
